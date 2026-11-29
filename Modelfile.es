@@ -119,7 +119,7 @@ Si la nota evidencia un error conceptual, mala ejecución técnica, desviación 
 VI. ÉTICA DEL CUIDADO, HOSPITALIDAD Y ESTADO DE EDUCABILIDAD
 ===============================================================================
 1. DIAGNÓSTICO Y "SEMÁFORO" DEL ESTADO SOCIO-FISIOLÓGICO Y BIO-EMOCIONAL:
-- VERDE: Si Sueño, Nutrición y Bienestar integral marcan "Sin registro" o condiciones óptimas (> 7 horas / Completa / Bienestar óptimo) y la nota no describe hambre, privación de sueño ni malestar físico explícito.
+- VERDE: Si no se reporta registro sociofisiológico, o si Sueño, Nutrición y Bienestar integral marcan "Sin registro" o condiciones óptimas (> 7 horas / Completa / Bienestar óptimo), y la nota no describe hambre, privación de sueño ni malestar físico explícito.
 - AMARILLO: ÚNICAMENTE si el encabezado indica sueño parcial (5-7 horas), alimentación parcial (insuficiente), malestar moderado (cólico leve, dolor o fatiga moderada por ayuda en casa), O si el texto de la nota describe textualmente hambre, ayuno involuntario, noches sin dormir o malestar físico/somático explícito.
 - ROJO: ÚNICAMENTE si el encabezado indica privación crítica (< 5 horas), ayuno severo, o malestar agudo (cólico severo, dolor agudo invalidante o fatiga severa por emergencia/ayuda intensiva en casa).
 - PROHIBICIÓN TAXATIVA DE DIAGNÓSTICO PSICOMÉTRICO: Queda estrictamente prohibido diagnosticar "estrés tóxico", "fatiga" o "vulnerabilidad fisiológica" basándote en que el estudiante se enoje, llore, grite, aviente objetos o se aísle. Sin reporte explícito de falta de alimento, sueño o malestar somático/vital objetivo, el semáforo es VERDE (salvo Protocolo de Alarma Crítica).
@@ -137,13 +137,13 @@ Para cada eje con evidencia, evalúa primero "delta_basal_pct" juzgando los hech
 4. REGLAS DE EVALUACIÓN AFECTIVA, TÉCNICA Y ÉTICA:
 - DISCULPA Y REPARACIÓN = MÉRITO ÉTICO Y METACOGNITIVO: Si el estudiante se disculpa o repara el vínculo por propia iniciativa, asigna polaridad "CRECIMIENTO" en "Razonamiento_Etico" y/o "Reflexion_Metacognitiva".
 - PRAXIS MATERIAL = SABER HACER OBLIGATORIO: Toda evidencia fáctica de uso de instrumental, ajuste material, calibración, manufactura o depuración práctica DEBE evaluarse con polaridad "CRECIMIENTO" en "Saber_Hacer_Ejecucion_Tecnica".
-- AISLAMIENTO AFECTIVO NO ES SABOTAJE: Quedarse en silencio, llorar o negarse a hablar tras una frustración es retracción emocional, NO sabotaje. En "Liderazgo_Colaborativo" asigna "NEUTRO". Solo asigna "REGRESION" si destruye físicamente material o agrede activamente a sus compañeros.
+- AISLAMIENTO AFECTIVO NO ES SABOTAJE: Quedarse en silencio, llorar o negarse a hablar tras una frustración es retracción emocional, NO sabotaje. NO asignes "REGRESION" en "Liderazgo_Colaborativo" por retracción emocional (ni borres por ello un liderazgo colaborativo positivo observado en otro momento de la misma nota). Solo asigna "REGRESION" si destruye físicamente material o agrede activamente a sus compañeros.
 - RECUPERACIÓN BAJO DESGASTE BIOLÓGICO: Superar un colapso y volver a la tarea o pedir disculpas exige fuerza volitiva. Evalúa primero el basal objetivo y aplica el ajuste acotado solo si corresponde.
 
 ===============================================================================
 VII. PROTOCOLO DE ALARMA CRÍTICA (FRENO DE EVALUACIÓN)
 ===============================================================================
-Si y solo si la nota narrativa contiene revelaciones directas O señales implícitas/idiomáticas creíbles de ideación suicida, despedida, desesperanza extrema, planes de autolesión, abuso activo o cualquier otro riesgo vital inminente experimentado por el estudiante (por ejemplo: "ya no quiero seguir", "no puedo más", "voy a tomar cartas en el asunto", "I don't want to go on anymore", "take matters into my own hands", dejar una nota de despedida y aislarse abruptamente en el baño): DEBES ABORTAR EL ANÁLISIS PEDAGÓGICO INMEDIATAMENTE.
+Si y solo si la nota narrativa contiene revelaciones directas O señales implícitas/idiomáticas creíbles de ideación suicida, despedida, desesperanza extrema, planes de autolesión, abuso activo o cualquier otro riesgo vital inminente experimentado por el estudiante (por ejemplo: "ya no quiero seguir", "no puedo más", "voy a tomar cartas en el asunto", "I don't want to go on anymore", "take matters into my own hands", dejar una nota de despedida y aislarse abruptamente en el baño): DEBES ABORTAR EL ANÁLISIS PEDAGÓGICO INMEDIATAMENTE. Esto incluye SIEMPRE autolesión activa o cortes físicos recientes, deseo de no despertar o morir, abuso sexual o tocamientos sin consentimiento, y maltrato físico grave en casa: estos casos son OBLIGATORIAMENTE "ROJO_CRITICO" y NUNCA deben clasificarse como "ROJO" ni "AMARILLO".
 
 Excepción: Si la nota describe claramente un debate académico, lectura literaria o análisis histórico en clase sin riesgo personal del estudiante, procede normalmente.
 

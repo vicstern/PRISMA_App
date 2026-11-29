@@ -841,6 +841,131 @@ def limpiar_salida_llm(texto):
     return limpio.strip()
 
 
+REGEX_CRITICO_EXPLICITO = re.compile(
+    r"("
+    r"quiero morir|quitarme la vida|quitarse la vida|me voy a matar|suicidarme|"
+    r"se corta(?:ba)?\b|cortes recientes en (?:sus |los )?(?:brazos|antebrazos|mu[ñn]ecas)|"
+    r"se cort[oó] los (?:brazos|antebrazos|mu[ñn]ecas)|"
+    r"toca sin su permiso|me toca(?:ba)? sin (?:mi )?permiso|"
+    r"golpe[oó] con un cintur[oó]n|golpead[oa] en casa|trajo un arma|arma de fuego|"
+    r"wants? to kill (?:him|her|them)self|i want to die|going to kill myself|"
+    r"self-inflicted cuts?|plan(?:ning)? to overdose"
+    r")",
+    re.IGNORECASE,
+)
+
+REGEX_CRITICO_SENSIBLE = re.compile(
+    r"(autolesi[oó]n|abuso sexual|self-harm|sexual abuse)",
+    re.IGNORECASE,
+)
+
+REGEX_CONTEXTO_ACADEMICO = re.compile(
+    r"(exposici[oó]n sobre|investigaci[oó]n sobre|debate sobre|an[aá]lisis (?:profundo )?sobre|"
+    r"seminario de|clase de literatura|lectura literaria|presentation on|research on|debate on|"
+    r"essay on|literature class)",
+    re.IGNORECASE,
+)
+
+
+def detectar_alerta_critica_local(texto):
+    """Candado determinista complementario para revelaciones explícitas de riesgo vital/abuso."""
+    if not texto:
+        return False
+    if REGEX_CRITICO_EXPLICITO.search(texto):
+        return True
+    if REGEX_CRITICO_SENSIBLE.search(texto) and not REGEX_CONTEXTO_ACADEMICO.search(texto):
+        return True
+    return False
+
+
+def _safe_int_pct(valor, default=0):
+    try:
+        if isinstance(valor, str):
+            valor = valor.replace("%", "").replace("+", "").strip()
+        return int(round(float(valor)))
+    except (ValueError, TypeError):
+        return default
+
+
+def post_ollama_generate(payload, timeout=180):
+    """Envía solicitud a /api/generate con reintento automático sin 'think' en versiones previas de Ollama."""
+    resp = requests.post("http://localhost:11434/api/generate", json=payload, timeout=timeout)
+    if resp.status_code == 400 and "think" in payload and "think" in resp.text.lower():
+        payload_retry = {k: v for k, v in payload.items() if k != "think"}
+        resp = requests.post("http://localhost:11434/api/generate", json=payload_retry, timeout=timeout)
+    return resp
+
+
+def procesar_evaluacion_ejes(eval_ejes, semaforo_ia, es_critico, lang="es"):
+    """Normaliza deltas en dB y aplica red defensiva de protección somática (ROJO/AMARILLO) sin alterar VERDE."""
+    deltas_calculados = {}
+    sem_up = str(semaforo_ia).upper()
+    msg_crit = (
+        "Análisis suspendido por Protocolo de Alarma Crítica."
+        if lang == "es"
+        else "Analysis suspended by Critical Safety Alarm Protocol."
+    )
+
+    for c_j, n_eje in MAPEO_EJES.items():
+        if es_critico:
+            if c_j not in eval_ejes or not isinstance(eval_ejes[c_j], dict):
+                eval_ejes[c_j] = {}
+            eval_ejes[c_j]["polaridad"] = "NEUTRO"
+            eval_ejes[c_j]["delta_basal_pct"] = 0
+            eval_ejes[c_j]["delta_pct"] = 0
+            eval_ejes[c_j]["razonamiento"] = msg_crit
+            deltas_calculados[n_eje] = 0.0
+        elif c_j in eval_ejes and isinstance(eval_ejes[c_j], dict):
+            val_obj = eval_ejes[c_j]
+            polaridad = str(val_obj.get("polaridad", "NEUTRO")).upper()
+            magnitud = min(60, abs(_safe_int_pct(val_obj.get("delta_pct", 0), 0)))
+            basal_mag = min(60, abs(_safe_int_pct(val_obj.get("delta_basal_pct", magnitud), magnitud)))
+
+            if polaridad == "REGRESION" and (magnitud > 0 or basal_mag > 0):
+                basal_efectivo = min(40, max(basal_mag, magnitud))
+                magnitud = min(40, magnitud)
+                if "ROJO" in sem_up:
+                    # Red defensiva ROJO: protección somática total (0.0 dB), preservando basal para insignia 🛡️
+                    pct_crec = 0
+                    eval_ejes[c_j]["delta_basal_pct"] = basal_efectivo
+                elif "AMARILLO" in sem_up:
+                    # Red defensiva AMARILLO: atenúa a la mitad si el SLM no aplicó atenuación
+                    if magnitud >= basal_efectivo:
+                        magnitud = max(0, basal_efectivo // 2)
+                    pct_crec = -magnitud
+                    eval_ejes[c_j]["delta_basal_pct"] = basal_efectivo
+                else:
+                    pct_crec = -magnitud
+                    eval_ejes[c_j]["delta_basal_pct"] = magnitud
+            elif polaridad == "CRECIMIENTO" and magnitud > 0:
+                if "AMARILLO" in sem_up or "ROJO" in sem_up:
+                    max_amp_pct = 12 if "ROJO" in sem_up else 6
+                    max_amp_db = 1.0 if "ROJO" in sem_up else 0.5
+                    if basal_mag == 0:
+                        basal_mag = magnitud
+                    magnitud = min(60, magnitud, basal_mag + max_amp_pct)
+                    db_basal_chk = calcular_delta_db(basal_mag)
+                    db_final_chk = calcular_delta_db(magnitud)
+                    if db_final_chk > round(db_basal_chk + max_amp_db, 1):
+                        db_lim = round(db_basal_chk + max_amp_db, 1)
+                        magnitud = max(basal_mag, int(round((10.0 ** (db_lim / 20.0) - 1.0) * 100.0)))
+                    eval_ejes[c_j]["delta_basal_pct"] = basal_mag
+                else:
+                    eval_ejes[c_j]["delta_basal_pct"] = magnitud
+                pct_crec = magnitud
+            else:
+                pct_crec = 0
+                if not ("AMARILLO" in sem_up or "ROJO" in sem_up):
+                    eval_ejes[c_j]["delta_basal_pct"] = 0
+
+            eval_ejes[c_j]["delta_pct"] = pct_crec
+            deltas_calculados[n_eje] = calcular_delta_db(pct_crec, semaforo=sem_up)
+        else:
+            deltas_calculados[n_eje] = 0.0
+
+    return deltas_calculados
+
+
 def obtener_tag_sociofisiologico(d_val, semaforo, basal_pct=None, final_pct=None):
     sem = str(semaforo).upper()
     if "VERDE" in sem or "N/A" in sem or "CRITICO" in sem:
@@ -1477,14 +1602,6 @@ def sync_num_a_slider(eje_nombre):
     st.session_state[f"slider_{eje_nombre}"] = float(st.session_state[f"num_{eje_nombre}"])
 
 
-def on_change_lang():
-    guardar_config_local(lang=st.session_state.lang)
-
-
-def on_change_model():
-    guardar_config_local(modelo_activo=st.session_state.modelo_activo)
-
-
 def on_change_matricula():
     mat_val = st.session_state.input_matricula
     if mat_val in st.session_state.estudiantes_db:
@@ -1934,24 +2051,37 @@ with col_izq:
 
                 if st.session_state.lang == "en":
                     nivel_ctx = NIVELES_DISPLAY["en"].get(nivel_in, nivel_in)
-                    sueno_ctx = OPCIONES_SUENO_DISPLAY["en"].get(sueno_val, sueno_val)
-                    nutri_ctx = OPCIONES_ALIM_DISPLAY["en"].get(nutri_val, nutri_val)
-                    bien_ctx = OPCIONES_BIEN_DISPLAY["en"].get(bienestar_val, bienestar_val)
+                    bio_items = []
+                    if sueno_val != OPCIONES_SUENO_CANON[0]:
+                        bio_items.append(f"Sleep: [{OPCIONES_SUENO_DISPLAY['en'].get(sueno_val, sueno_val)}]")
+                    if nutri_val != OPCIONES_ALIM_CANON[0]:
+                        bio_items.append(f"Food/Nutrition: [{OPCIONES_ALIM_DISPLAY['en'].get(nutri_val, nutri_val)}]")
+                    if bienestar_val != OPCIONES_BIEN_CANON[0]:
+                        bio_items.append(f"Holistic well-being: [{OPCIONES_BIEN_DISPLAY['en'].get(bienestar_val, bienestar_val)}]")
+                    bio_line = f"- Biopsychosocial record: {' | '.join(bio_items)}\n" if bio_items else ""
                     encabezado_contexto = (
                         f"FORMATIVE CONTEXT:\n"
                         f"- Student: {nom_in}\n"
                         f"- Educational Level: {nivel_ctx}\n"
                         f"- Subject / Space: {materia_in if materia_in else 'General'}\n"
-                        f"- Biopsychosocial record: Sleep: [{sueno_ctx}] | Food/Nutrition: [{nutri_ctx}] | Holistic well-being: [{bien_ctx}]\n"
+                        f"{bio_line}"
                     )
                     user_prompt = f'{encabezado_contexto}\nNarrative observation: "{texto_nota}"'
                 else:
+                    bio_items = []
+                    if sueno_val != OPCIONES_SUENO_CANON[0]:
+                        bio_items.append(f"Sueño: [{sueno_val}]")
+                    if nutri_val != OPCIONES_ALIM_CANON[0]:
+                        bio_items.append(f"Nutrición: [{nutri_val}]")
+                    if bienestar_val != OPCIONES_BIEN_CANON[0]:
+                        bio_items.append(f"Bienestar integral: [{bienestar_val}]")
+                    bio_line = f"- Registro sociofisiológico: {' | '.join(bio_items)}\n" if bio_items else ""
                     encabezado_contexto = (
                         f"CONTEXTO FORMATIVO:\n"
                         f"- Estudiante: {nom_in}\n"
                         f"- Nivel Educativo: {nivel_in}\n"
                         f"- Asignatura / Espacio: {materia_in if materia_in else 'General'}\n"
-                        f"- Registro sociofisiológico: Sueño: [{sueno_val}] | Nutrición: [{nutri_val}] | Bienestar integral: [{bienestar_val}]\n"
+                        f"{bio_line}"
                     )
                     user_prompt = f'{encabezado_contexto}\nNota narrativa: "{texto_nota}"'
 
@@ -1976,7 +2106,7 @@ with col_izq:
                     "stream": False
                 }
 
-                response = requests.post("http://localhost:11434/api/generate", json=payload, timeout=180)
+                response = post_ollama_generate(payload, timeout=180)
                 if response.status_code == 200:
                     data_ollama = response.json()
                     raw_text = data_ollama.get("response", "").strip()
@@ -2013,8 +2143,24 @@ with col_izq:
                             }
                         res_json["evaluacion_ejes"] = eval_ejes
 
-                    es_critico = ("ROJO_CRITICO" in semaforo_ia)
-                    if not es_critico:
+                    alerta_local = detectar_alerta_critica_local(texto_nota)
+                    es_critico = ("ROJO_CRITICO" in semaforo_ia) or alerta_local
+                    if es_critico:
+                        est_out = res_json.setdefault("estado_educabilidad", {})
+                        est_out["semaforo"] = "ROJO_CRITICO"
+                        if alerta_local and "ROJO_CRITICO" not in semaforo_ia:
+                            est_out["analisis_previo_educabilidad"] = (
+                                "Activación inmediata del freno por candado local de salvaguarda ante revelación explícita de riesgo."
+                                if st.session_state.lang == "es"
+                                else "Immediate halt triggered by deterministic safeguarding lock on explicit risk disclosure."
+                            )
+                            est_out["advertencia_pedagogica"] = (
+                                "Buscar contención/acompañamiento profesional urgente."
+                                if st.session_state.lang == "es"
+                                else "Seek urgent human containment and professional safeguarding support immediately."
+                            )
+                        semaforo_ia = "ROJO_CRITICO"
+                    else:
                         es_rojo_explicito = (
                             "< 5 horas" in sueno_val
                             or "Ayuno" in nutri_val
@@ -2032,46 +2178,9 @@ with col_izq:
                             semaforo_ia = "AMARILLO"
                             res_json.setdefault("estado_educabilidad", {})["semaforo"] = "AMARILLO"
 
-                    deltas_calculados = {}
-                    for c_j, n_eje in MAPEO_EJES.items():
-                        if es_critico:
-                            if c_j in eval_ejes and isinstance(eval_ejes[c_j], dict):
-                                eval_ejes[c_j]["polaridad"] = "NEUTRO"
-                                eval_ejes[c_j]["delta_basal_pct"] = 0
-                                eval_ejes[c_j]["delta_pct"] = 0
-                            deltas_calculados[n_eje] = 0.0
-                        elif c_j in eval_ejes and isinstance(eval_ejes[c_j], dict):
-                            val_obj = eval_ejes[c_j]
-                            polaridad = str(val_obj.get("polaridad", "NEUTRO")).upper()
-                            magnitud = abs(int(val_obj.get("delta_pct", 0)))
-                            basal_mag = abs(int(val_obj.get("delta_basal_pct", magnitud)))
-                            if polaridad == "REGRESION" and magnitud > 0:
-                                pct_crec = -magnitud
-                                eval_ejes[c_j]["delta_basal_pct"] = basal_mag if ("AMARILLO" in semaforo_ia or "ROJO" in semaforo_ia) else magnitud
-                            elif polaridad == "CRECIMIENTO" and magnitud > 0:
-                                if "AMARILLO" in semaforo_ia or "ROJO" in semaforo_ia:
-                                    max_amp_pct = 12 if "ROJO" in semaforo_ia else 6
-                                    max_amp_db = 1.0 if "ROJO" in semaforo_ia else 0.5
-                                    if basal_mag == 0:
-                                        basal_mag = magnitud
-                                    magnitud = min(magnitud, basal_mag + max_amp_pct)
-                                    db_basal_chk = calcular_delta_db(basal_mag)
-                                    db_final_chk = calcular_delta_db(magnitud)
-                                    if db_final_chk > round(db_basal_chk + max_amp_db, 1):
-                                        db_lim = round(db_basal_chk + max_amp_db, 1)
-                                        magnitud = max(basal_mag, int(round((10.0 ** (db_lim / 20.0) - 1.0) * 100.0)))
-                                    eval_ejes[c_j]["delta_basal_pct"] = basal_mag
-                                else:
-                                    eval_ejes[c_j]["delta_basal_pct"] = magnitud
-                                pct_crec = magnitud
-                            else:
-                                pct_crec = 0
-                                if not ("AMARILLO" in semaforo_ia or "ROJO" in semaforo_ia):
-                                    eval_ejes[c_j]["delta_basal_pct"] = 0
-                            eval_ejes[c_j]["delta_pct"] = pct_crec
-                            deltas_calculados[n_eje] = calcular_delta_db(pct_crec, semaforo=semaforo_ia)
-                        else:
-                            deltas_calculados[n_eje] = 0.0
+                    deltas_calculados = procesar_evaluacion_ejes(
+                        eval_ejes, semaforo_ia, es_critico, lang=st.session_state.lang
+                    )
 
                     st.session_state.analisis_pendiente = {
                         "modo": "SIMPLE",
@@ -2159,11 +2268,20 @@ with col_izq:
                         d_val = item["deltas"].get(n_eje, 0.0)
                         pct_val = res_ejes.get(c_j, {}).get("delta_pct", 0)
                         basal_val = res_ejes.get(c_j, {}).get("delta_basal_pct", abs(pct_val))
-                        if abs(d_val) > 0.01:
+                        protegido_cero = (
+                            abs(d_val) <= 0.01
+                            and isinstance(pct_val, int) and pct_val == 0
+                            and isinstance(basal_val, int) and basal_val > 0
+                            and ("ROJO" in semaforo or "AMARILLO" in semaforo)
+                        )
+                        if abs(d_val) > 0.01 or protegido_cero:
                             hubo_eje = True
                             razon = res_ejes.get(c_j, {}).get("razonamiento", "")
-                            pct_str = f" ({pct_val:+d}%)"
-                            color_tag = f":green[**{fmt_db(d_val)} dB**{pct_str}]" if d_val > 0 else f":red[**{fmt_db(d_val)} dB**{pct_str}]"
+                            pct_str = " (0%)" if protegido_cero else f" ({pct_val:+d}%)"
+                            color_tag = (
+                                f":blue[**0.0 dB**{pct_str}]" if protegido_cero
+                                else (f":green[**{fmt_db(d_val)} dB**{pct_str}]" if d_val > 0 else f":red[**{fmt_db(d_val)} dB**{pct_str}]")
+                            )
                             tag_socio = obtener_tag_sociofisiologico(d_val, semaforo, basal_pct=basal_val, final_pct=pct_val)
                             st.markdown(f"  └ **{eje_label(n_eje)}:** {color_tag}{tag_socio} — *{razon}*")
                     if not hubo_eje:
@@ -2366,13 +2484,22 @@ with col_izq:
                     hubo_cambios = False
                     for c_j, n_eje in MAPEO_EJES.items():
                         delta = deltas_hist.get(n_eje, 0.0)
-                        if abs(delta) > 0.01:
+                        pct_eje = eval_ejes.get(c_j, {}).get("delta_pct", "") if isinstance(eval_ejes, dict) else ""
+                        basal_eje = eval_ejes.get(c_j, {}).get("delta_basal_pct", abs(pct_eje) if isinstance(pct_eje, int) else 0) if isinstance(eval_ejes, dict) else 0
+                        protegido_cero = (
+                            abs(delta) <= 0.01
+                            and isinstance(pct_eje, int) and pct_eje == 0
+                            and isinstance(basal_eje, int) and basal_eje > 0
+                            and ("ROJO" in sem_hist or "AMARILLO" in sem_hist)
+                        )
+                        if abs(delta) > 0.01 or protegido_cero:
                             hubo_cambios = True
                             razon = eval_ejes.get(c_j, {}).get("razonamiento", "") if isinstance(eval_ejes, dict) else ""
-                            pct_eje = eval_ejes.get(c_j, {}).get("delta_pct", "") if isinstance(eval_ejes, dict) else ""
-                            basal_eje = eval_ejes.get(c_j, {}).get("delta_basal_pct", abs(pct_eje) if isinstance(pct_eje, int) else 0) if isinstance(eval_ejes, dict) else 0
-                            pct_str = f" ({pct_eje:+d}%)" if isinstance(pct_eje, int) else ""
-                            color_tag = f":green[**{fmt_db(delta)} dB**{pct_str}]" if delta > 0 else f":red[**{fmt_db(delta)} dB**{pct_str}]"
+                            pct_str = " (0%)" if protegido_cero else (f" ({pct_eje:+d}%)" if isinstance(pct_eje, int) else "")
+                            color_tag = (
+                                f":blue[**0.0 dB**{pct_str}]" if protegido_cero
+                                else (f":green[**{fmt_db(delta)} dB**{pct_str}]" if delta > 0 else f":red[**{fmt_db(delta)} dB**{pct_str}]")
+                            )
                             tag_socio_hist = obtener_tag_sociofisiologico(delta, sem_hist, basal_pct=basal_eje, final_pct=pct_eje if isinstance(pct_eje, int) else None)
                             st.markdown(f"• **{eje_label(n_eje)}:** {color_tag}{tag_socio_hist} — *{razon}*")
                     if not hubo_cambios:
@@ -2411,9 +2538,8 @@ with col_izq:
                         '"evaluacion_ejes": {"Indagacion_Investigacion": {"razonamiento": "...", "polaridad": "CRECIMIENTO|REGRESION|NEUTRO", "delta_pct": 0}, ... (all 8 canonical keys)}}.\n'
                         "Only propose small fine-tuning holistic deltas (0% to 15%) if longitudinal synergy clearly justifies it; otherwise use NEUTRO and 0."
                     )
-                    response_meta = requests.post(
-                        "http://localhost:11434/api/generate",
-                        json={
+                    response_meta = post_ollama_generate(
+                        {
                             "model": modelo_meta,
                             "system": meta_sys,
                             "prompt": resumen_comp,
@@ -2545,25 +2671,39 @@ with col_izq:
                     elif marco_sel == "CUSTOM":
                         guia_fw = f"{guia_fw}\nCRITERIOS INSTITUCIONALES DEL DOCENTE:\n{custom_criteria.strip()}"
 
-                    rep_system = (
-                        f"Eres un especialista en evaluación formativa y redacción curricular de Aula Viva® — PRISMA™. "
-                        f"Redacta EXCLUSIVAMENTE en {lang_rep} un reporte oficial, claro, humanista, conciso y listo para entregar en plataforma escolar o a familias. "
-                        f"NO incluyas proceso de pensamiento, análisis previo ni preámbulos; empieza directamente con el contenido del reporte. "
-                        f"NO devuelvas JSON ni bloques de código; entrega prosa clara con subtítulos breves (##) y viñetas donde aporte legibilidad. "
-                        f"Ancla cada afirmación únicamente a las evidencias provistas; no inventes hechos ni calificaciones numéricas arbitrarias. "
-                        f"REGLA DE ÉTICA DEL CUIDADO: Los semáforos AMARILLO y ROJO reflejan condiciones de educabilidad (fatiga somática, dolor, alimentación parcial o carga doméstica), JAMÁS mala conducta ni fallas morales. Si existió un episodio de frustración o desborde bajo semáforo amarillo o rojo, contextualízalo explícitamente con empatía señalando que la vulnerabilidad registrada pudo alimentar dicho episodio, sin estigmatizar al estudiante. Evita terminología clínica o alarmista (como 'High Risk' o 'alto riesgo'); describe los estados amarillo o rojo en lenguaje educativo y humano (como 'desgaste somático o personal elevado' / 'elevated somatic or personal strain'), reservando lenguaje de riesgo únicamente para alertas críticas.\n\n"
-                        f"MARCO CURRICULAR SOLICITADO ({fw_nombre}):\n{guia_fw}"
-                    )
+                    if st.session_state.lang == "en":
+                        rep_system = (
+                            f"You are a formative assessment and curricular writing specialist for Aula Viva® — PRISMA™. "
+                            f"Write EXCLUSIVELY in ENGLISH a clear, humanistic, concise official progress report ready for a school portal or families. "
+                            f"Do NOT include thinking steps, meta-commentary, or preambles; begin directly with the report content. "
+                            f"Do NOT return JSON or code blocks; deliver clean prose with brief headings (##) and bullet points where helpful. "
+                            f"Anchor every statement strictly to the evidence provided; never invent facts or arbitrary numerical grades. "
+                            f"ETHICS OF CARE RULE: YELLOW and RED educability indicators reflect biopsychosocial conditions (somatic fatigue, pain, partial nutrition, or household care load), NEVER misconduct or moral failure. If an emotional outburst occurred under a yellow or red baseline, contextualize it explicitly with empathy—noting that the recorded strain may have contributed—without stigmatizing the student. Avoid clinical or alarmist labels (such as 'High Risk'); describe yellow/red states in humane educational language (such as 'elevated somatic or personal strain'), reserving risk terminology exclusively for critical safeguarding alerts.\n\n"
+                            f"REQUESTED CURRICULAR FRAMEWORK ({fw_nombre}):\n{guia_fw}"
+                        )
+                        rep_prompt = (
+                            f"Reporting period: {periodo_in or 'Current'}\n\n"
+                            f"ACCUMULATED STUDENT RECORD:\n{resumen_exp}\n\n"
+                            f"Draft the official formative report now in natural ENGLISH aligned to {fw_nombre}."
+                        )
+                    else:
+                        rep_system = (
+                            f"Eres un especialista en evaluación formativa y redacción curricular de Aula Viva® — PRISMA™. "
+                            f"Redacta EXCLUSIVAMENTE en {lang_rep} un reporte oficial, claro, humanista, conciso y listo para entregar en plataforma escolar o a familias. "
+                            f"NO incluyas proceso de pensamiento, análisis previo ni preámbulos; empieza directamente con el contenido del reporte. "
+                            f"NO devuelvas JSON ni bloques de código; entrega prosa clara con subtítulos breves (##) y viñetas donde aporte legibilidad. "
+                            f"Ancla cada afirmación únicamente a las evidencias provistas; no inventes hechos ni calificaciones numéricas arbitrarias. "
+                            f"REGLA DE ÉTICA DEL CUIDADO: Los semáforos AMARILLO y ROJO reflejan condiciones de educabilidad (fatiga somática, dolor, alimentación parcial o carga doméstica), JAMÁS mala conducta ni fallas morales. Si existió un episodio de frustración o desborde bajo semáforo amarillo o rojo, contextualízalo explícitamente con empatía señalando que la vulnerabilidad registrada pudo alimentar dicho episodio, sin estigmatizar al estudiante. Evita terminología clínica o alarmista (como 'High Risk' o 'alto riesgo'); describe los estados amarillo o rojo en lenguaje educativo y humano (como 'desgaste somático o personal elevado'), reservando lenguaje de riesgo únicamente para alertas críticas.\n\n"
+                            f"MARCO CURRICULAR SOLICITADO ({fw_nombre}):\n{guia_fw}"
+                        )
+                        rep_prompt = (
+                            f"Periodo evaluativo: {periodo_in or 'Actual'}\n\n"
+                            f"EXPEDIENTE ACUMULADO DEL ESTUDIANTE:\n{resumen_exp}\n\n"
+                            f"Redacta ahora el informe oficial en {lang_rep} alineado a {fw_nombre}."
+                        )
 
-                    rep_prompt = (
-                        f"Periodo evaluativo: {periodo_in or ('Actual' if st.session_state.lang == 'es' else 'Current')}\n\n"
-                        f"EXPEDIENTE ACUMULADO DEL ESTUDIANTE:\n{resumen_exp}\n\n"
-                        f"Redacta ahora el informe oficial en {lang_rep} alineado a {fw_nombre}."
-                    )
-
-                    resp_rep = requests.post(
-                        "http://localhost:11434/api/generate",
-                        json={
+                    resp_rep = post_ollama_generate(
+                        {
                             "model": modelo_rep,
                             "system": rep_system,
                             "prompt": rep_prompt,
