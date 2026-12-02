@@ -36,7 +36,7 @@ os.makedirs(DIR_EXPEDIENTES, exist_ok=True)
 
 
 def cargar_config_local():
-    default_cfg = {"lang": "en", "modelo_activo": ""}
+    default_cfg = {"lang": "en", "modelo_activo": "", "custom_marcos": []}
     if os.path.exists(CONFIG_PATH):
         try:
             with open(CONFIG_PATH, "r", encoding="utf-8") as f:
@@ -48,12 +48,14 @@ def cargar_config_local():
     return default_cfg
 
 
-def guardar_config_local(lang=None, modelo_activo=None):
+def guardar_config_local(lang=None, modelo_activo=None, custom_marcos=None):
     cfg = cargar_config_local()
     if lang is not None:
         cfg["lang"] = lang
     if modelo_activo is not None:
         cfg["modelo_activo"] = modelo_activo
+    if custom_marcos is not None:
+        cfg["custom_marcos"] = custom_marcos
     try:
         with open(CONFIG_PATH, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2, ensure_ascii=False)
@@ -378,6 +380,7 @@ TEXTS = {
         "btn_gen_report": "📝 Generar reporte oficial",
         "err_report_min": "⚠️ Registra o carga al menos 1 hito en el expediente para generar el reporte oficial.",
         "err_custom_empty": "⚠️ Especifica los criterios de tu marco personalizado antes de generar el reporte.",
+        "err_no_framework": "⚠️ Selecciona un marco curricular o formato antes de generar el reporte.",
         "spinner_report": "Redactando síntesis curricular alineada a {fw} ({model})...",
         "report_ready_title": "#### 📄 Reporte oficial listo para validar",
         "report_copy_label": "Texto limpio listo para copiar y pegar en tu plataforma escolar (editable):",
@@ -552,6 +555,7 @@ TEXTS = {
         "btn_gen_report": "📝 Generate Official Report",
         "err_report_min": "⚠️ Register or load at least 1 milestone to generate an Official Report.",
         "err_custom_empty": "⚠️ Please specify your custom framework criteria before generating.",
+        "err_no_framework": "⚠️ Please select a curricular framework or format before generating.",
         "spinner_report": "Drafting curricular synthesis aligned to {fw} ({model})...",
         "report_ready_title": "#### 📄 Official Report Ready for Educator Review",
         "report_copy_label": "Clean text ready to copy & paste into your school portal (editable):",
@@ -744,7 +748,14 @@ OPCIONES_BIEN_DISPLAY = {
     }
 }
 
+MARCO_PLACEHOLDER = "__SELECT__"
+
 MARCOS_CURRICULARES = {
+    MARCO_PLACEHOLDER: {
+        "es": "-- Selecciona el marco curricular --",
+        "en": "-- Select curricular framework --",
+        "guia": ""
+    },
     "SEP_NEM": {
         "es": "SEP / Nueva Escuela Mexicana (NEM)",
         "en": "SEP / New Mexican School (NEM)",
@@ -790,13 +801,33 @@ MARCOS_CURRICULARES = {
             "and 4) Targeted Academic Recommendations for the upcoming assessment window."
         )
     },
+    "HIGHER_ED": {
+        "es": "Educación Superior y Posgrado (Licenciatura / Maestría / Doctorado)",
+        "en": "Higher Education & Postgraduate (Undergraduate / Master / PhD)",
+        "guia": (
+            "Estructura la valoración académica universitaria o de posgrado en cuatro apartados: "
+            "1) Indagación científica, rigor metodológico y pensamiento crítico, "
+            "2) Dominio técnico-disciplinario y praxis aplicada, "
+            "3) Ética académica/profesional, diálogo intercultural y liderazgo colaborativo, "
+            "4) Autogestión, reflexión metacognitiva y recomendaciones para el siguiente hito."
+        )
+    },
+    "GENERAL_PRISMA": {
+        "es": "Síntesis General PRISMA™ (libre en ℝ⁸)",
+        "en": "PRISMA™ General Synthesis (open ℝ⁸ narrative)",
+        "guia": (
+            "Redacta una síntesis holística libre y humanista de la trayectoria en ℝ⁸ sin atarla a ningún marco escolar externo: "
+            "1) Fortalezas y transformaciones observables más claras, "
+            "2) Equilibrio entre los cuatro cuadrantes (indagación, entorno, acción colectiva y autorregulación), "
+            "3) Sugerencias prácticas de acompañamiento para la siguiente etapa."
+        )
+    },
     "CUSTOM": {
-        "es": "Personalizado (criterios de mi institución)",
-        "en": "Custom (institution-specific criteria)",
+        "es": "+ Nuevo marco personalizado...",
+        "en": "+ New custom framework...",
         "guia": "Align the synthesis strictly to the custom competencies and institutional criteria provided by the educator."
     }
 }
-
 
 def eje_label(eje_canon):
     return EJES_DISPLAY[st.session_state.lang].get(eje_canon, eje_canon)
@@ -806,6 +837,11 @@ def fmt_db(val):
     if abs(val) < 0.01:
         return "0.0"
     return f"{val:+.1f}"
+
+
+def fmt_factor(val_db):
+    f = round(10.0 ** (float(val_db) / 20.0), 2)
+    return f"{f:g}x"
 
 
 def limpiar_cadena(texto):
@@ -1060,7 +1096,7 @@ def compactar_expediente_para_reporte(nombre, nivel, materia, grupo, valores_db,
         val_db = float(valores_db.get(eje, 0.0))
         factor = 10.0 ** (val_db / 20.0)
         destacados = " | ".join(evidencias_por_eje[eje][-3:]) if evidencias_por_eje[eje] else "Sin evidencia directa registrada."
-        lineas_vec.append(f"- {eje} [{EJES_DISPLAY['en'][eje]}]: {fmt_db(val_db)} dB ({factor:.2f}x) -> {destacados}")
+        lineas_vec.append(f"- {eje} [{EJES_DISPLAY['en'][eje]}]: {fmt_db(val_db)} dB ({fmt_factor(val_db)}) -> {destacados}")
 
     resumen = (
         f"Estudiante: {nombre}\n"
@@ -1189,7 +1225,7 @@ def generar_docx_reporte(nombre, matricula, grupo, nivel, materia, marco_nombre,
         rc = vtbl.add_row().cells
         rc[0].text = EJES_DISPLAY[lang][eje]
         rc[1].text = f"{fmt_db(val_db)} dB"
-        rc[2].text = f"{factor:.2f}x"
+        rc[2].text = fmt_factor(val_db)
 
     buf = io.BytesIO()
     doc.save(buf)
@@ -1482,7 +1518,9 @@ def inicializar_estado():
         "input_descanso": OPCIONES_SUENO_CANON[0],
         "input_alimentacion": OPCIONES_ALIM_CANON[0],
         "input_bienestar": OPCIONES_BIEN_CANON[0],
-        "input_marco": "SEP_NEM",
+        "input_marco": MARCO_PLACEHOLDER,
+        "input_marco_custom_name": "",
+        "custom_marcos": _cfg_inicial.get("custom_marcos", []),
         "input_periodo": "",
         "input_marco_custom": "",
         "modo_vis_key": "all",
@@ -2615,12 +2653,27 @@ with col_izq:
     st.subheader(t("sec5_title"))
     st.caption(t("sec5_caption"))
 
+    saved_marcos = st.session_state.get("custom_marcos", [])
+    saved_map = {f"custom:{m['id']}": m for m in saved_marcos if isinstance(m, dict) and m.get("id")}
+    marco_options = (
+        [MARCO_PLACEHOLDER, "SEP_NEM", "IB", "CCH", "CAMBRIDGE", "HIGHER_ED", "GENERAL_PRISMA"]
+        + list(saved_map.keys())
+        + ["CUSTOM"]
+    )
+    if st.session_state.get("input_marco") not in marco_options:
+        st.session_state.input_marco = MARCO_PLACEHOLDER
+
+    def fmt_marco_opt(k):
+        if k in saved_map:
+            return f"★ {saved_map[k]['nombre']}"
+        return MARCOS_CURRICULARES[k][st.session_state.lang]
+
     col_rep1, col_rep2 = st.columns([0.62, 0.38])
     with col_rep1:
         marco_sel = st.selectbox(
             t("lbl_framework"),
-            options=list(MARCOS_CURRICULARES.keys()),
-            format_func=lambda k: MARCOS_CURRICULARES[k][st.session_state.lang],
+            options=marco_options,
+            format_func=fmt_marco_opt,
             key="input_marco",
             disabled=bloqueo_ui
         )
@@ -2633,7 +2686,24 @@ with col_izq:
         )
 
     custom_criteria = ""
-    if marco_sel == "CUSTOM":
+    if marco_sel in saved_map:
+        m_obj = saved_map[marco_sel]
+        custom_criteria = m_obj.get("criterios", "")
+        with st.expander(f"★ {m_obj['nombre']}", expanded=False):
+            st.caption(custom_criteria)
+            if st.button("🗑️ Eliminar este marco" if st.session_state.lang == "es" else "🗑️ Delete framework", key=f"del_m_{m_obj['id']}", disabled=bloqueo_ui):
+                nueva_lista = [x for x in saved_marcos if x.get("id") != m_obj["id"]]
+                st.session_state.custom_marcos = nueva_lista
+                guardar_config_local(custom_marcos=nueva_lista)
+                st.session_state.input_marco = MARCO_PLACEHOLDER
+                st.rerun()
+    elif marco_sel == "CUSTOM":
+        new_m_name = st.text_input(
+            "Nombre del marco personalizado (para guardarlo):" if st.session_state.lang == "es" else "Custom framework name (to save):",
+            key="input_marco_custom_name",
+            placeholder="Ej: Ingeniería en Audio · Mezcla / Lagree 1:1" if st.session_state.lang == "es" else "e.g., Audio Mixing / Lagree 1:1",
+            disabled=bloqueo_ui
+        )
         custom_criteria = st.text_area(
             t("lbl_custom_fw"),
             key="input_marco_custom",
@@ -2641,17 +2711,46 @@ with col_izq:
             placeholder=t("ph_custom_fw"),
             disabled=bloqueo_ui
         )
+        if st.button("💾 Guardar marco personalizado" if st.session_state.lang == "es" else "💾 Save custom framework", disabled=bloqueo_ui):
+            if new_m_name.strip() and custom_criteria.strip():
+                nuevo_m = {"id": f"m_{int(datetime.now().timestamp())}", "nombre": new_m_name.strip(), "criterios": custom_criteria.strip()}
+                nueva_lista = list(saved_marcos) + [nuevo_m]
+                st.session_state.custom_marcos = nueva_lista
+                guardar_config_local(custom_marcos=nueva_lista)
+                st.session_state.input_marco = f"custom:{nuevo_m['id']}"
+                st.rerun()
+            else:
+                st.warning(t("err_custom_empty"))
 
     if st.button(t("btn_gen_report"), type="secondary", use_container_width=True, disabled=bloqueo_ui):
         if not nom_in.strip():
             st.error(t("err_no_name"))
         elif len(st.session_state.historial_observaciones) < 1:
             st.warning(t("err_report_min"))
+        elif marco_sel == MARCO_PLACEHOLDER:
+            st.warning(t("err_no_framework"))
         elif marco_sel == "CUSTOM" and not custom_criteria.strip():
             st.warning(t("err_custom_empty"))
         else:
             modelo_rep = resolver_modelo_ollama(st.session_state.get("modelo_activo", "prisma-engine-4b"), st.session_state.lang)
-            fw_nombre = MARCOS_CURRICULARES[marco_sel][st.session_state.lang]
+            if marco_sel in saved_map:
+                fw_nombre = saved_map[marco_sel]["nombre"]
+                guia_fw = f"Align the synthesis strictly to these custom criteria ({fw_nombre}):\n{saved_map[marco_sel]['criterios']}"
+                marco_slug_key = limpiar_cadena(fw_nombre)[:24]
+            else:
+                fw_nombre = MARCOS_CURRICULARES[marco_sel][st.session_state.lang]
+                guia_fw = MARCOS_CURRICULARES[marco_sel]["guia"]
+                marco_slug_key = marco_sel
+                if marco_sel == "IB":
+                    if nivel_in in (NIVELES_CANON[1], NIVELES_CANON[2]):
+                        guia_fw += "\nNote: This student is in Primary/Early Years — reference IB PYP (PEP) only; do NOT mention CP or DP."
+                    elif nivel_in == NIVELES_CANON[3]:
+                        guia_fw += "\nNote: This student is in Lower Secondary — reference IB MYP (PAI) only; do NOT mention Career-related Programme (CP) or DP."
+                    elif nivel_in == NIVELES_CANON[4]:
+                        guia_fw += "\nNote: This student is in Upper Secondary — reference IB DP / CP appropriately."
+                elif marco_sel == "CUSTOM":
+                    guia_fw = f"{guia_fw}\nCRITERIOS INSTITUCIONALES DEL DOCENTE:\n{custom_criteria.strip()}"
+
             with st.spinner(t("spinner_report").format(fw=fw_nombre, model=modelo_rep)):
                 try:
                     resumen_exp = compactar_expediente_para_reporte(
@@ -2660,16 +2759,6 @@ with col_izq:
                         st.session_state.historial_observaciones
                     )
                     lang_rep = "ESPAÑOL" if st.session_state.lang == "es" else "ENGLISH"
-                    guia_fw = MARCOS_CURRICULARES[marco_sel]["guia"]
-                    if marco_sel == "IB":
-                        if nivel_in in (NIVELES_CANON[1], NIVELES_CANON[2]):
-                            guia_fw += "\nNote: This student is in Primary/Early Years — reference IB PYP (PEP) only; do NOT mention CP or DP."
-                        elif nivel_in == NIVELES_CANON[3]:
-                            guia_fw += "\nNote: This student is in Lower Secondary — reference IB MYP (PAI) only; do NOT mention Career-related Programme (CP) or DP."
-                        elif nivel_in == NIVELES_CANON[4]:
-                            guia_fw += "\nNote: This student is in Upper Secondary — reference IB DP / CP appropriately."
-                    elif marco_sel == "CUSTOM":
-                        guia_fw = f"{guia_fw}\nCRITERIOS INSTITUCIONALES DEL DOCENTE:\n{custom_criteria.strip()}"
 
                     if st.session_state.lang == "en":
                         rep_system = (
@@ -2718,7 +2807,7 @@ with col_izq:
                         st.session_state.reporte_version = st.session_state.get("reporte_version", 0) + 1
                         st.session_state.reporte_curricular_generado = {
                             "version": st.session_state.reporte_version,
-                            "marco_key": marco_sel,
+                            "marco_key": marco_slug_key,
                             "marco_nombre": fw_nombre,
                             "periodo": periodo_in,
                             "lang": st.session_state.lang,
@@ -2874,37 +2963,71 @@ with col_der:
 
     sin_staging = (st.session_state.analisis_pendiente is None and st.session_state.previsualizacion_manual is None)
 
+    HERO_SEG_COLORS = [
+        "#9333EA", "#7C3AED", "#4F46E5", "#2563EB",
+        "#0284C7", "#0891B2", "#0D9488", "#16A34A",
+        "#65A30D", "#CA8A04", "#D97706", "#EA580C",
+        "#DC2626", "#E11D48", "#C026D3", "#A855F7"
+    ]
+
+    def agregar_poligono_hero(fig_obj, vals_8, nombre, fill=True, dash="solid", width=3.0):
+        # 1) Relleno translúcido + puntos semánticos (azul = 0.0 dB, verde = cualquier cambio) + hover/leyenda
+        m_colors = ["#16A34A" if abs(v) > 0.01 else "#3B82F6" for v in vals_8]
+        fig_obj.add_trace(go.Scatterpolar(
+            r=vals_8 + [vals_8[0]],
+            theta=angles_8,
+            mode="markers+lines",
+            fill="toself" if fill else "none",
+            fillcolor="rgba(99, 102, 241, 0.16)",
+            line=dict(color="rgba(147, 51, 234, 0.01)", width=0.5),
+            marker=dict(size=7.5, color=m_colors + [m_colors[0]]),
+            name=nombre,
+            hovertemplate="<b>%{r:+.1f} dB</b><extra></extra>"
+        ))
+        # 2) Contorno espectral Hero en 16 tramos rectos colineales (2 por arista)
+        for idx_e in range(8):
+            r1_v, r2_v = vals_8[idx_e], vals_8[(idx_e + 1) % 8]
+            a1_deg, a2_deg = idx_e * 45.0, ((idx_e + 1) % 8) * 45.0
+            rho1, rho2 = max(0.0, r1_v + 6.0), max(0.0, r2_v + 6.0)
+            x1, y1 = rho1 * np.cos(np.radians(a1_deg)), rho1 * np.sin(np.radians(a1_deg))
+            x2, y2 = rho2 * np.cos(np.radians(a2_deg)), rho2 * np.sin(np.radians(a2_deg))
+            xm, ym = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+            rm_v = float(np.hypot(xm, ym)) - 6.0
+            am_deg = float(np.degrees(np.arctan2(ym, xm)) % 360.0)
+            for sub_i, (ra, aa, rb, ab) in enumerate(((r1_v, a1_deg, rm_v, am_deg), (rm_v, am_deg, r2_v, a2_deg))):
+                fig_obj.add_trace(go.Scatterpolar(
+                    r=[ra, rb],
+                    theta=[aa, ab],
+                    mode="lines",
+                    line=dict(color=HERO_SEG_COLORS[(idx_e * 2 + sub_i) % len(HERO_SEG_COLORS)], width=width, dash=dash),
+                    showlegend=False,
+                    hoverinfo="skip"
+                ))
+
     if modo_vis_key == "all":
         if num_hitos > 0:
             for i, obs in enumerate(hitos_a_dibujar):
                 v_snap = obs.get("vector_snapshot", valores_live)
                 vals = [float(v_snap.get(eje, 0.0)) for eje in EJE_NOMBRES]
-                color_line, color_fill = PALETA_COLORES[i % len(PALETA_COLORES)]
+                color_line, _ = PALETA_COLORES[i % len(PALETA_COLORES)]
                 is_last = (i == num_hitos - 1) and sin_staging
                 tipo_hito = obs.get("tipo", "IA")
                 tag_tipo = "PRISMA" if tipo_hito == "IA" else ("Manual" if tipo_hito == "MANUAL" else ("Alert" if tipo_hito == "ALERTA_CRITICA" else "Meta"))
-                fig.add_trace(go.Scatterpolar(
-                    r=vals + [vals[0]],
-                    theta=angles_8,
-                    fill="toself" if is_last else "none",
-                    fillcolor=color_fill,
-                    line=dict(color=color_line, width=3 if is_last else 1.8, dash="solid" if is_last else "dot"),
-                    marker=dict(size=6, color=color_line),
-                    name=f"#{i+1} [{tag_tipo}]",
-                    hovertemplate="<b>%{r:+.1f} dB</b><extra></extra>"
-                ))
+                if is_last:
+                    agregar_poligono_hero(fig, vals, f"#{i+1} [{tag_tipo}]", fill=True, dash="solid", width=3.0)
+                else:
+                    fig.add_trace(go.Scatterpolar(
+                        r=vals + [vals[0]],
+                        theta=angles_8,
+                        fill="none",
+                        line=dict(color=color_line, width=1.8, dash="dot"),
+                        marker=dict(size=5, color=color_line),
+                        name=f"#{i+1} [{tag_tipo}]",
+                        hovertemplate="<b>%{r:+.1f} dB</b><extra></extra>"
+                    ))
         else:
             vals = [valores_live[eje] for eje in EJE_NOMBRES]
-            fig.add_trace(go.Scatterpolar(
-                r=vals + [vals[0]],
-                theta=angles_8,
-                fill="toself" if sin_staging else "none",
-                fillcolor="rgba(99, 102, 241, 0.30)",
-                line=dict(color="#6366F1", width=3),
-                marker=dict(size=7, color="#6366F1"),
-                name=t("radar_current"),
-                hovertemplate="<b>%{r:+.1f} dB</b><extra></extra>"
-            ))
+            agregar_poligono_hero(fig, vals, t("radar_current"), fill=sin_staging, dash="solid", width=3.0)
     else:
         if num_hitos > 0:
             def _etiqueta_tipo_hito(tipo_h):
@@ -2920,61 +3043,43 @@ with col_der:
                 default=[opciones_hitos[-1]],
                 disabled=bloqueo_ui
             )
-            for idx_str in hitos_seleccionados:
+            for idx_pos, idx_str in enumerate(hitos_seleccionados):
                 i = int(idx_str.split("#")[1].split(" ")[0]) - 1
                 obs = hitos_a_dibujar[i]
                 v_snap = obs.get("vector_snapshot", valores_live)
                 vals = [float(v_snap.get(eje, 0.0)) for eje in EJE_NOMBRES]
-                color_line, color_fill = PALETA_COLORES[i % len(PALETA_COLORES)]
-                fig.add_trace(go.Scatterpolar(
-                    r=vals + [vals[0]],
-                    theta=angles_8,
-                    fill="toself",
-                    fillcolor=color_fill,
-                    line=dict(color=color_line, width=2.5),
-                    marker=dict(size=6, color=color_line),
-                    name=f"#{i+1}",
-                    hovertemplate="<b>%{r:+.1f} dB</b><extra></extra>"
-                ))
+                if idx_pos == len(hitos_seleccionados) - 1 and sin_staging:
+                    agregar_poligono_hero(fig, vals, f"#{i+1}", fill=True, dash="solid", width=2.8)
+                else:
+                    color_line, color_fill = PALETA_COLORES[i % len(PALETA_COLORES)]
+                    fig.add_trace(go.Scatterpolar(
+                        r=vals + [vals[0]],
+                        theta=angles_8,
+                        fill="none",
+                        line=dict(color=color_line, width=2.0, dash="dot"),
+                        marker=dict(size=5, color=color_line),
+                        name=f"#{i+1}",
+                        hovertemplate="<b>%{r:+.1f} dB</b><extra></extra>"
+                    ))
         else:
             vals = [valores_live[eje] for eje in EJE_NOMBRES]
-            fig.add_trace(go.Scatterpolar(
-                r=vals + [vals[0]],
-                theta=angles_8,
-                fill="toself",
-                fillcolor="rgba(99, 102, 241, 0.30)",
-                line=dict(color="#6366F1", width=3),
-                marker=dict(size=7, color="#6366F1"),
-                name=t("radar_current"),
-                hovertemplate="<b>%{r:+.1f} dB</b><extra></extra>"
-            ))
+            agregar_poligono_hero(fig, vals, t("radar_current"), fill=sin_staging, dash="solid", width=3.0)
 
     deltas_p_tot = obtener_deltas_ia_pendientes()
     if st.session_state.analisis_pendiente and not alerta_critica_activa:
         vals_proy = [round(valores_live[eje] + deltas_p_tot.get(eje, 0.0), 1) for eje in EJE_NOMBRES]
-        fig.add_trace(go.Scatterpolar(
-            r=vals_proy + [vals_proy[0]],
-            theta=angles_8,
-            fill="toself" if not st.session_state.previsualizacion_manual else "none",
-            fillcolor="rgba(168, 85, 247, 0.16)",
-            line=dict(color="#A855F7", width=2.5, dash="dot"),
-            marker=dict(size=7, color="#A855F7"),
-            name=t("radar_prev_ia"),
-            hovertemplate="<b>%{r:+.1f} dB</b><extra></extra>"
-        ))
+        agregar_poligono_hero(
+            fig, vals_proy, t("radar_prev_ia"),
+            fill=(not st.session_state.previsualizacion_manual),
+            dash="dot", width=2.8
+        )
 
     if st.session_state.previsualizacion_manual and not alerta_critica_activa:
         vals_man = [round(valores_live[eje] + deltas_p_tot.get(eje, 0.0) + st.session_state.previsualizacion_manual.get(eje, 0.0), 1) for eje in EJE_NOMBRES]
-        fig.add_trace(go.Scatterpolar(
-            r=vals_man + [vals_man[0]],
-            theta=angles_8,
-            fill="toself",
-            fillcolor="rgba(147, 51, 234, 0.22)",
-            line=dict(color="#9333EA", width=2.8, dash="dash"),
-            marker=dict(size=7, color="#9333EA"),
-            name=t("radar_prev_man"),
-            hovertemplate="<b>%{r:+.1f} dB</b><extra></extra>"
-        ))
+        agregar_poligono_hero(
+            fig, vals_man, t("radar_prev_man"),
+            fill=True, dash="dash", width=3.0
+        )
 
     tick_vals_2db = list(range(-6, int(limite_radar) + 1, 2))
     tick_map = {0: "0 dB (1x)", 6: "+6 dB (2x)", 12: "+12 dB (4x)", 18: "+18 dB (8x)", 24: "+24 dB (16x)"}

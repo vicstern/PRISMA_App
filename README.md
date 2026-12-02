@@ -62,8 +62,9 @@ cd PRISMA_App
 
 | Operating System | File to Use | First Run & Daily Launch | Add / Switch Models Later |
 | :--- | :--- | :--- | :--- |
-| **macOS & Linux** | `install_and_run.sh` | `bash install_and_run.sh` | `bash install_and_run.sh --models` |
-| **Windows** | `install_and_run.bat` | Double-click `install_and_run.bat` | `install_and_run.bat --models` |
+| **macOS** | `install_and_run.command` | Double-click `install_and_run.command` *(if blocked: System Settings → Privacy & Security → Open Anyway)* | `bash install_and_run.sh --models` |
+| **Linux** | `install_and_run.sh` | `bash install_and_run.sh` | `bash install_and_run.sh --models` |
+| **Windows** | `install_and_run.bat` | Double-click `install_and_run.bat` *(SmartScreen: More info → Run anyway)* | `install_and_run.bat --models` |
 
 > **What happens on first launch:** The script automatically detects your system RAM, recommends the optimal engine (**4B** for **<16 GB RAM** or **9B** for **≥16 GB RAM**, or lets you install **both**), creates an isolated `.venv`, installs dependencies (including `python-docx`), downloads the verified GGUF weights from [`vicstern/PRISMA-Models`](https://huggingface.co/vicstern/PRISMA-Models), compiles the local Ollama engine(s), and opens PRISMA™ at `http://localhost:8501`.
 >

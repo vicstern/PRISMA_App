@@ -4,6 +4,19 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${SCRIPT_DIR}"
 
+# Ensure macOS Homebrew, Python.org and Ollama.app CLIs are in PATH when launched from Finder
+export PATH="/opt/homebrew/bin:/usr/local/bin:/Applications/Ollama.app/Contents/Resources:/Library/Frameworks/Python.framework/Versions/Current/bin:${HOME}/.local/bin:${PATH}"
+
+pause_on_error() {
+  local code=$?
+  if [[ ${code} -ne 0 ]] && [[ -t 0 ]]; then
+    echo ""
+    echo "⚠️  La instalación se detuvo (código ${code}). / Setup stopped (exit code ${code})."
+    read -r -p "Presiona Enter para cerrar / Press Enter to close..." _
+  fi
+}
+trap pause_on_error EXIT
+
 MODEL_DIR="models"
 FILE_4B="PRISMA-Core-Qwen3.5-4B-HauhauCS-Q4_K_M.gguf"
 FILE_9B="PRISMA-Core-Qwen3.5-9B-HauhauCS-Q4_K_M.gguf"
@@ -17,17 +30,19 @@ echo "  Aula Viva® — PRISMA™ (Offline Edge-AI Installer & Launcher)"
 echo "============================================================"
 
 if ! command -v python3 >/dev/null 2>&1; then
-  echo "❌ Python 3 no encontrado. Instálalo desde https://www.python.org/downloads/"
+  echo "❌ Python 3 no encontrado / Python 3 not found."
+  echo "   Instálalo gratis / Install free at: https://www.python.org/downloads/"
   exit 1
 fi
 
 if ! command -v ollama >/dev/null 2>&1; then
-  echo "❌ Ollama no encontrado. Instálalo desde https://ollama.com/download"
+  echo "❌ Ollama no encontrado / Ollama not found."
+  echo "   Instálalo gratis / Install free at: https://ollama.com/download"
   exit 1
 fi
 
 if ! curl -sf http://localhost:11434/api/tags >/dev/null 2>&1; then
-  echo "⏳ Iniciando servidor local de Ollama..."
+  echo "⏳ Iniciando servidor local de Ollama / Starting local Ollama server..."
   if [[ "$(uname)" == "Darwin" ]] && [ -d "/Applications/Ollama.app" ]; then
     open -a Ollama || true
   else
@@ -42,14 +57,14 @@ if ! curl -sf http://localhost:11434/api/tags >/dev/null 2>&1; then
 fi
 
 if [ ! -d ".venv" ]; then
-  echo "📦 Creando entorno virtual aislado (.venv)..."
+  echo "📦 Creando entorno virtual aislado (.venv) / Creating isolated .venv..."
   python3 -m venv .venv
-  echo "📦 Instalando dependencias de Python (incluye exportación .docx)..."
+  echo "📦 Instalando dependencias de Python (incluye .docx) / Installing Python dependencies..."
   .venv/bin/pip install --upgrade pip >/dev/null 2>&1 || true
   .venv/bin/pip install -r requirements.txt
 else
   if ! .venv/bin/python -c "import docx" >/dev/null 2>&1; then
-    echo "📦 Actualizando dependencias de Python..."
+    echo "📦 Actualizando dependencias de Python / Updating Python dependencies..."
     .venv/bin/pip install -r requirements.txt
   fi
 fi
