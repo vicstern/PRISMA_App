@@ -49,6 +49,7 @@ Developed as the analytical intero-proprioceptive engine of the **ASPIRE® Ecosy
 - **Hardware Tiers:**
   - **PRISMA 4B** (`PRISMA-Core · Qwen3.5-4B`, ~2.71 GB): Recommended for **<16 GB RAM** laptops (8–12 GB RAM; Apple Silicon M1+, standard Windows/Linux).
   - **PRISMA 9B** (`PRISMA-Core · Qwen3.5-9B`, ~5.63 GB): Recommended for **≥16 GB RAM** machines for deeper analytical nuance and broader multilingual fidelity.
+  - **PRISMA™ Mobile (Coming soon · iOS & Android):** Native offline companion app running `PRISMA-Core · Qwen3.5-4B` (~2.71 GB) on ≥8 GB RAM devices (Autonomous Mode) or offline Satellite Mode (<8 GB RAM), with 1:1 bidirectional JSON compatibility with PRISMA™ Desktop.
 - **Native Bilingual Engines (`EN` | `ES`, 0 GB extra disk space):** Each installation automatically compiles dedicated English (`-en`) and Spanish (`-es`) engines from the exact same local `.gguf` weights via Ollama layer deduplication (`Modelfile.en` / `Modelfile.es`). Teachers can write notes in English, Spanish, or any natively supported language and receive consistent output in the active interface language.
 
 ### 1. Clone or Download the Repository

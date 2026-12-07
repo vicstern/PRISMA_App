@@ -107,7 +107,7 @@
 ### Português (Portuguese)
 > « Irradiar luz branca através dos estudantes e projetar suas cores refratadas para revelar a profunda jornada de seu crescimento. »
 - **EN:** Radiating white light through students and projecting its refracted colors to reveal the profound journey of their growth.
-- **ES:** Irradiar luz blanca a través de los estudantes y proyectar sus colores refractados para revelar la profunda jornada de su crescimento.
+- **ES:** Irradiar luz blanca a través de los estudiantes y proyectar sus colores refractados para revelar la profunda jornada de su crecimiento.
 
 ### Runasimi (Quechua)
 > « Yachakuqkunaman yuraq k'anchayta k'ancharichispa chaymanta t'ikrasqa llimphinkunata rikuchispa wiñayninkupa ukhu ñanninta sut'inchanapaq. »
