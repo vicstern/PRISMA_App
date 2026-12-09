@@ -43,9 +43,8 @@ Developed as the analytical intero-proprioceptive engine of the **ASPIRE® Ecosy
 
 ## 🚀 Quickstart & Hardware-Aware Local Setup
 
-### Prerequisites
-- **Python 3.9+** ([python.org](https://www.python.org/downloads/))
-- **Ollama** installed locally ([ollama.com/download](https://ollama.com/download))
+### Requirements (Installed Automatically if Missing)
+- **Runtime dependencies (free, open-source):** **Python 3.9+** ([python.org](https://www.python.org/downloads/)) and **Ollama** ([ollama.com/download](https://ollama.com/download)). You do **not** need to install them beforehand—on first launch, the guided installer scans your device and prompts you (`y/n`) to install whichever is missing (manual installation via the links above also works).
 - **Hardware Tiers:**
   - **PRISMA 4B** (`PRISMA-Core · Qwen3.5-4B`, ~2.71 GB): Recommended for **<16 GB RAM** laptops (8–12 GB RAM; Apple Silicon M1+, standard Windows/Linux).
   - **PRISMA 9B** (`PRISMA-Core · Qwen3.5-9B`, ~5.63 GB): Recommended for **≥16 GB RAM** machines for deeper analytical nuance and broader multilingual fidelity.
@@ -67,7 +66,7 @@ cd PRISMA_App
 | **Linux** | `install_and_run.sh` | `bash install_and_run.sh` | `bash install_and_run.sh --models` |
 | **Windows** | `install_and_run.bat` | Double-click `install_and_run.bat` *(SmartScreen: More info → Run anyway)* | `install_and_run.bat --models` |
 
-> **What happens on first launch:** The script automatically detects your system RAM, recommends the optimal engine (**4B** for **<16 GB RAM** or **9B** for **≥16 GB RAM**, or lets you install **both**), creates an isolated `.venv`, installs dependencies (including `python-docx`), downloads the verified GGUF weights from [`vicstern/PRISMA-Models`](https://huggingface.co/vicstern/PRISMA-Models), compiles the local Ollama engine(s), and opens PRISMA™ at `http://localhost:8501`.
+> **What happens on first launch:** The guided installer scans your device for Python 3 and Ollama (prompting `y/n` to install either free, open-source tool if missing), detects your system RAM, recommends the optimal engine (**4B** for **<16 GB RAM** or **9B** for **≥16 GB RAM**, or lets you install **both**), creates an isolated `.venv`, installs dependencies (including `python-docx`), downloads the verified GGUF weights from [`vicstern/PRISMA-Models`](https://huggingface.co/vicstern/PRISMA-Models), compiles the local Ollama engine(s), and opens PRISMA™ at `http://localhost:8501`. You can also switch or install 4B/9B later directly from PRISMA's sidebar.
 >
 > **100% Offline Operation:** After the initial setup, no internet connection is required. Running the launcher again starts PRISMA™ offline in seconds.
 
