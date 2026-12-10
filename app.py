@@ -1,9 +1,11 @@
+import inspect
 import io
 import json
 import os
 import platform
 import re
 import subprocess
+import unicodedata
 from datetime import datetime
 
 import numpy as np
@@ -20,6 +22,15 @@ try:
 except ImportError:
     DOCX_DISPONIBLE = False
 
+try:
+    from fpdf import FPDF
+    PDF_DISPONIBLE = True
+except ImportError:
+    PDF_DISPONIBLE = False
+
+_STRETCH = {"width": "stretch"} if "width" in inspect.signature(st.button).parameters else {"use_container_width": True}
+_PLOTLY_STRETCH = {"width": "stretch"} if "width" in inspect.signature(st.plotly_chart).parameters else {"use_container_width": True}
+
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(
@@ -32,6 +43,7 @@ st.set_page_config(
 DIR_APP_USER = os.path.expanduser("~/PRISMA_App")
 DIR_EXPEDIENTES = os.path.join(DIR_APP_USER, "expedientes")
 CONFIG_PATH = os.path.join(DIR_APP_USER, "config.json")
+ESTUDIANTES_PATH = os.path.join(DIR_APP_USER, "estudiantes.json")
 os.makedirs(DIR_EXPEDIENTES, exist_ok=True)
 
 
@@ -165,7 +177,7 @@ def detectar_ram_gb_local():
                             ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
                             ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
                             ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
-                            ("sullAvailExtendedVirtual", ctypes.c_ulonglong)]
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
             stat = MEMORYSTATUSEX()
             stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
             ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat))
@@ -370,7 +382,27 @@ TEXTS = {
         "meta_card_title": "#### 🌌 Diagnóstico holístico sugerido por PRISMA™",
         "btn_meta_accept": "✅ Aceptar y registrar Meta-análisis como hito",
         "btn_meta_discard": "❌ Descartar Meta-análisis",
-        "sec5_title": "6. Reporte oficial",
+        "sec5_title": "5. Reporte oficial",
+        "lbl_level_custom": "Especifica el nivel o contexto formativo (obligatorio):",
+        "ph_level_custom": "Ej: Taller de Ingeniería en Audio / Coaching 1:1 / Educación Especial",
+        "err_no_level_custom": "⚠️ Especifica tu nivel o contexto formativo personalizado antes de continuar.",
+        "lbl_hito_title": "Nombre del hito (opcional):",
+        "ph_hito_title": "Ej: Debate de ética / Proyecto de acústica",
+        "lbl_hito_title_manual": "Nombre del hito manual (opcional):",
+        "hint_pending_ia": "🔒 Acepta o rechaza la previsualización de PRISMA™ activa antes de analizar una nueva nota.",
+        "hint_pending_rep": "🔒 Ya hay un reporte listo abajo. Expórtalo o presiona 'Limpiar reporte' antes de generar uno nuevo.",
+        "btn_dl_pdf": "📄 Descargar reporte en PDF (.pdf)",
+        "pdf_missing": "Instala `fpdf2` (`pip install fpdf2`) para habilitar la descarga en PDF.",
+        "aula_header": "2. Aula local (Estudiantes y Materias)",
+        "aula_by_student": "Por estudiante",
+        "aula_by_subject": "Por materia",
+        "aula_empty": "Aún no hay expedientes guardados en `~/PRISMA_App/expedientes/`.",
+        "aula_pick_student": "Estudiante guardado:",
+        "aula_pick_subject": "Materia:",
+        "aula_pick_rec": "Expediente guardado (último hito):",
+        "aula_btn_blank": "✨ Cargar solo ficha (0.0 dB)",
+        "aula_btn_open": "📂 Cargar expediente seleccionado",
+        "load_header_ext": "3. Importar archivo externo (.json)", 
         "sec5_caption": "Traduce el expediente acumulado del estudiante al formato oficial del sistema educativo para reducir la carga administrativa docente.",
         "lbl_framework": "Sistema / Marco curricular oficial:",
         "lbl_period": "Periodo / Corte evaluativo:",
@@ -545,7 +577,27 @@ TEXTS = {
         "meta_card_title": "#### 🌌 Holistic Diagnosis Suggested by PRISMA™",
         "btn_meta_accept": "✅ Accept & Register Meta-Analysis",
         "btn_meta_discard": "❌ Discard Meta-Analysis",
-        "sec5_title": "6. Official Report",
+        "sec5_title": "5. Official Report",
+        "lbl_level_custom": "Specify custom educational level or learning context (required):",
+        "ph_level_custom": "e.g., Audio Engineering Workshop / 1:1 Coaching / Special Education",
+        "err_no_level_custom": "⚠️ Please specify your custom educational level or context before continuing.",
+        "lbl_hito_title": "Milestone title (optional):",
+        "ph_hito_title": "e.g., Ethics debate / Acoustics lab",
+        "lbl_hito_title_manual": "Manual milestone title (optional):",
+        "hint_pending_ia": "🔒 Accept or reject the active PRISMA™ preview before analyzing a new note.",
+        "hint_pending_rep": "🔒 A report draft is open below. Export it or click 'Clear report' before generating a new one.",
+        "btn_dl_pdf": "📄 Download PDF Report (.pdf)",
+        "pdf_missing": "Install `fpdf2` (`pip install fpdf2`) to enable PDF export.",
+        "aula_header": "2. Local Classroom (Students & Subjects)",
+        "aula_by_student": "By student",
+        "aula_by_subject": "By subject",
+        "aula_empty": "No local records found yet in `~/PRISMA_App/expedientes/`.",
+        "aula_pick_student": "Saved student:",
+        "aula_pick_subject": "Subject:",
+        "aula_pick_rec": "Saved record (latest milestone):",
+        "aula_btn_blank": "✨ Load profile only (0.0 dB)",
+        "aula_btn_open": "📂 Load selected record",
+        "load_header_ext": "3. Import external file (.json)", 
         "sec5_caption": "Translates the student's accumulated record into your official educational framework to reduce administrative workload.",
         "lbl_framework": "Official Educational Framework:",
         "lbl_period": "Term / Reporting Period:",
@@ -675,6 +727,8 @@ FORMATO_EJES_RADAR = {
     }
 }
 
+NIVEL_CUSTOM_KEY = "Otro / Contexto personalizado"
+
 NIVELES_CANON = [
     "-- Selecciona el nivel educativo --",
     "Educación Inicial / Preescolar (Maternal / Kínder)",
@@ -683,7 +737,8 @@ NIVELES_CANON = [
     "Educación Media Superior (Bachillerato / Prepa)",
     "Educación Superior (Licenciatura / Ingeniería)",
     "Posgrado (Especialidad / Maestría / Doctorado)",
-    "Formación Continua / No Formal"
+    "Formación Continua / No Formal",
+    NIVEL_CUSTOM_KEY
 ]
 
 NIVELES_DISPLAY = {
@@ -697,6 +752,7 @@ NIVELES_DISPLAY = {
         NIVELES_CANON[5]: "Higher Education (Undergraduate)",
         NIVELES_CANON[6]: "Postgraduate (Master's / Doctorate)",
         NIVELES_CANON[7]: "Continuing / Non-Formal Education",
+        NIVEL_CUSTOM_KEY: "Other / Custom context",
     }
 }
 
@@ -847,8 +903,132 @@ def fmt_factor(val_db):
 def limpiar_cadena(texto):
     if not texto:
         return "Anonimo"
-    cadena = re.sub(r"[^\w\s-]", "", texto).strip()
-    return re.sub(r"[-\s]+", "_", cadena)
+    norm = unicodedata.normalize("NFD", str(texto))
+    norm = "".join(ch for ch in norm if unicodedata.category(ch) != "Mn")
+    cadena = re.sub(r"[^\w\s-]", "", norm).strip()
+    return re.sub(r"[-\s]+", "_", cadena) or "Anonimo"
+
+
+def _norm_txt(texto):
+    s = unicodedata.normalize("NFD", str(texto or ""))
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    return re.sub(r"\s+", " ", s.lower().strip())
+
+
+def clave_estudiante(matricula, nombre):
+    m = _norm_txt(matricula)
+    if m:
+        return f"MAT:{m}"
+    return f"NOM:{_norm_txt(nombre) or 'anonimo'}"
+
+
+def clave_materia(materia):
+    return _norm_txt(materia) or "general"
+
+
+def etiqueta_materia(materia, lang="es"):
+    clean = str(materia or "").strip()
+    return clean if clean else "General"
+
+
+def cargar_directorio_estudiantes():
+    if os.path.exists(ESTUDIANTES_PATH):
+        try:
+            with open(ESTUDIANTES_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return {}
+
+
+def guardar_directorio_estudiantes(directorio):
+    try:
+        with open(ESTUDIANTES_PATH, "w", encoding="utf-8") as f:
+            json.dump(directorio, f, indent=2, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def registrar_perfil_estudiante(nombre, matricula, grupo, nivel):
+    if not str(nombre or "").strip():
+        return
+    directorio = cargar_directorio_estudiantes()
+    ck = clave_estudiante(matricula, nombre)
+    directorio[ck] = {
+        "estudiante": str(nombre).strip(),
+        "matricula": str(matricula or "").strip(),
+        "grupo": str(grupo or "").strip(),
+        "nivel_educativo": str(nivel or ""),
+        "ultima_actualizacion": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    guardar_directorio_estudiantes(directorio)
+
+
+def escanear_aula_local():
+    """Construye catálogo persistente de perfiles y agrupa expedientes de disco por (estudiante, materia) quedándose con el más reciente."""
+    perfiles = cargar_directorio_estudiantes()
+    perfiles_changed = False
+    ultimos_por_par = {}
+
+    if os.path.isdir(DIR_EXPEDIENTES):
+        archivos = sorted(
+            [fn for fn in os.listdir(DIR_EXPEDIENTES) if fn.endswith(".json")],
+            key=lambda fn: os.path.getmtime(os.path.join(DIR_EXPEDIENTES, fn)),
+        )
+        for fn in archivos:
+            fp = os.path.join(DIR_EXPEDIENTES, fn)
+            try:
+                with open(fp, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                if not isinstance(d, dict) or not d.get("estudiante"):
+                    continue
+                est = str(d.get("estudiante", "")).strip()
+                mat = str(d.get("matricula", "")).strip()
+                grp = str(d.get("grupo", "")).strip()
+                niv = str(d.get("nivel_educativo", "")).strip()
+                subj = str(d.get("materia", "")).strip()
+                ts = str(d.get("ultima_actualizacion", ""))
+                n_h = len(d.get("historial_observaciones", []) or [])
+                ck = clave_estudiante(mat, est)
+                mk = clave_materia(subj)
+
+                if ck not in perfiles:
+                    perfiles[ck] = {
+                        "estudiante": est,
+                        "matricula": mat,
+                        "grupo": grp,
+                        "nivel_educativo": niv,
+                        "ultima_actualizacion": ts,
+                    }
+                    perfiles_changed = True
+
+                par = (ck, mk)
+                prev = ultimos_por_par.get(par)
+                mtime = os.path.getmtime(fp)
+                if prev is None or (ts, n_h, mtime) >= (prev["ultima_actualizacion"], prev["n_hitos"], prev["mtime"]):
+                    ultimos_por_par[par] = {
+                        "filepath": fp,
+                        "filename": fn,
+                        "student_key": ck,
+                        "subject_key": mk,
+                        "estudiante": est,
+                        "matricula": mat,
+                        "grupo": grp,
+                        "nivel_educativo": niv,
+                        "materia": subj,
+                        "n_hitos": n_h,
+                        "ultima_actualizacion": ts,
+                        "mtime": mtime,
+                    }
+            except Exception:
+                continue
+
+    if perfiles_changed:
+        guardar_directorio_estudiantes(perfiles)
+
+    return perfiles, list(ultimos_por_par.values())
 
 
 def calcular_delta_db(delta_pct, semaforo="VERDE"):
@@ -914,6 +1094,33 @@ def detectar_alerta_critica_local(texto):
     return False
 
 
+REGEX_SENAL_SOMATICA_TEXTO = re.compile(
+    r"("
+    r"\bhambre\b|\bayuno\b|sin comer|sin desayunar|no desayun[oó]|no comi[oó]|"
+    r"desvelad[oa]|sin dormir|no durmi[oó]|poco sue[ñn]o|insomnio|privaci[oó]n de sue[ñn]o|"
+    r"c[oó]lico|dismenorrea|menstrua|migra[ñn]a|jaqueca|fiebre|n[aá]usea|v[oó]mito|mareo|"
+    r"dolor (?:f[ií]sico|agudo|fuerte|de cabeza|de est[oó]mago|abdominal|menstrual|corporal)|"
+    r"malestar (?:f[ií]sico|som[aá]tico|agudo|moderado)|fatiga (?:severa|f[ií]sica|extrema)|"
+    r"agotamiento f[ií]sico|enferm[oa]\b|emergencia (?:en casa|dom[eé]stica|familiar)|"
+    r"cuidado(?:s)? dom[eé]stico|carga dom[eé]stica|ayuda intensiva en casa|"
+    r"\bhungry\b|\bhunger\b|\bfasting\b|didn't eat|no breakfast|skipped meal|"
+    r"sleepless|didn't sleep|no sleep|sleep depriv|insomnia|"
+    r"\bcramps?\b|dysmenorrhea|period pain|headache|migraine|fever|nausea|dizzy|\bsick\b|\billness\b|"
+    r"(?:acute|severe|physical|somatic|stomach|abdominal) pain|"
+    r"(?:somatic|physical) (?:distress|discomfort|exhaustion|fatigue)|"
+    r"domestic emergency|household care|caregiving burden"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def detectar_senal_somatica_texto(texto):
+    """Detecta menciones explícitas de vulnerabilidad somática, hambre, desvelo o carga doméstica en la nota."""
+    if not texto:
+        return False
+    return bool(REGEX_SENAL_SOMATICA_TEXTO.search(texto))
+
+
 def _safe_int_pct(valor, default=0):
     try:
         if isinstance(valor, str):
@@ -932,7 +1139,7 @@ def post_ollama_generate(payload, timeout=180):
     return resp
 
 
-def procesar_evaluacion_ejes(eval_ejes, semaforo_ia, es_critico, lang="es"):
+def procesar_evaluacion_ejes(eval_ejes, semaforo_ia, es_critico, lang="es", forzado_a_verde=False):
     """Normaliza deltas en dB y aplica red defensiva de protección somática (ROJO/AMARILLO) sin alterar VERDE."""
     deltas_calculados = {}
     sem_up = str(semaforo_ia).upper()
@@ -971,6 +1178,8 @@ def procesar_evaluacion_ejes(eval_ejes, semaforo_ia, es_critico, lang="es"):
                     pct_crec = -magnitud
                     eval_ejes[c_j]["delta_basal_pct"] = basal_efectivo
                 else:
+                    if forzado_a_verde and basal_mag > 0:
+                        magnitud = min(40, basal_mag)
                     pct_crec = -magnitud
                     eval_ejes[c_j]["delta_basal_pct"] = magnitud
             elif polaridad == "CRECIMIENTO" and magnitud > 0:
@@ -987,6 +1196,8 @@ def procesar_evaluacion_ejes(eval_ejes, semaforo_ia, es_critico, lang="es"):
                         magnitud = max(basal_mag, int(round((10.0 ** (db_lim / 20.0) - 1.0) * 100.0)))
                     eval_ejes[c_j]["delta_basal_pct"] = basal_mag
                 else:
+                    if forzado_a_verde and basal_mag > 0:
+                        magnitud = min(60, basal_mag)
                     eval_ejes[c_j]["delta_basal_pct"] = magnitud
                 pct_crec = magnitud
             else:
@@ -1059,10 +1270,12 @@ def compactar_expediente_para_reporte(nombre, nivel, materia, grupo, valores_db,
 
     for idx, obs in enumerate(historial, 1):
         tipo = obs.get("tipo", "IA")
+        tit_h = str(obs.get("titulo_hito", "") or "").strip()
+        pref_h = f"Hito #{idx} ({tit_h})" if tit_h else f"Hito #{idx}"
         if obs.get("nota"):
-            notas_docentes.append(f"Hito #{idx}: {obs['nota'][:240]}")
+            notas_docentes.append(f"{pref_h}: {obs['nota'][:240]}")
         elif tipo == "MANUAL" and obs.get("justificacion"):
-            notas_docentes.append(f"Hito #{idx} (Manual): {obs['justificacion'][:240]}")
+            notas_docentes.append(f"{pref_h} [Manual]: {obs['justificacion'][:240]}")
 
         res_ia = obs.get("resultado_ia", {})
         est_edu = res_ia.get("estado_educabilidad", {})
@@ -1187,23 +1400,71 @@ def generar_docx_reporte(nombre, matricula, grupo, nivel, materia, marco_nombre,
 
     doc.add_paragraph("")
 
-    # Cuerpo del reporte (interpretando encabezados markdown y viñetas)
-    for linea in texto_reporte.splitlines():
-        s = linea.strip()
+    # Cuerpo del reporte (interpretando encabezados, viñetas y tablas nativas Markdown)
+    lineas_md = texto_reporte.splitlines()
+    i_ln = 0
+    while i_ln < len(lineas_md):
+        s = lineas_md[i_ln].strip()
         if not s:
+            i_ln += 1
             continue
+
+        # Detectar tabla Markdown (| col | col | seguida de |---|---|)
+        if "|" in s and i_ln + 1 < len(lineas_md):
+            next_s = lineas_md[i_ln + 1].strip()
+            if re.match(r"^\|?[\s:-]+\|[\s|:-]+\|?$", next_s):
+                def _parse_md_row(row_str):
+                    cleaned = row_str.strip()
+                    if cleaned.startswith("|"):
+                        cleaned = cleaned[1:]
+                    if cleaned.endswith("|"):
+                        cleaned = cleaned[:-1]
+                    return [c.strip() for c in cleaned.split("|")]
+
+                headers = _parse_md_row(s)
+                rows_md = []
+                j_ln = i_ln + 2
+                while j_ln < len(lineas_md):
+                    cand = lineas_md[j_ln].strip()
+                    if not cand or "|" not in cand:
+                        break
+                    rows_md.append(_parse_md_row(cand))
+                    j_ln += 1
+
+                ncols = max(len(headers), max((len(r) for r in rows_md), default=0))
+                if ncols > 0:
+                    md_tbl = doc.add_table(rows=1 + len(rows_md), cols=ncols)
+                    md_tbl.style = "Light Grid Accent 1"
+                    hdr_cells = md_tbl.rows[0].cells
+                    for ci in range(ncols):
+                        hdr_cells[ci].text = ""
+                        p_h = hdr_cells[ci].paragraphs[0]
+                        agregar_texto_formateado_docx(p_h, headers[ci] if ci < len(headers) else "")
+                        for run in p_h.runs:
+                            run.bold = True
+                    for ri, rdata in enumerate(rows_md, start=1):
+                        rcells = md_tbl.rows[ri].cells
+                        for ci in range(ncols):
+                            rcells[ci].text = ""
+                            p_c = rcells[ci].paragraphs[0]
+                            agregar_texto_formateado_docx(p_c, rdata[ci] if ci < len(rdata) else "")
+                    doc.add_paragraph("")
+                i_ln = j_ln
+                continue
+
         if s.startswith("### "):
             doc.add_heading(s[4:].replace("**", ""), level=3)
         elif s.startswith("## "):
             doc.add_heading(s[3:].replace("**", ""), level=2)
         elif s.startswith("# "):
             doc.add_heading(s[2:].replace("**", ""), level=2)
-        elif s.startswith("- ") or s.startswith("* "):
+        elif s.startswith("- ") or s.startswith("* ") or s.startswith("• "):
             p = doc.add_paragraph(style="List Bullet")
             agregar_texto_formateado_docx(p, s[2:])
         else:
             p = doc.add_paragraph()
             agregar_texto_formateado_docx(p, s)
+        i_ln += 1
 
     # Tabla de respaldo vectorial en R8
     doc.add_paragraph("")
@@ -1231,6 +1492,192 @@ def generar_docx_reporte(nombre, matricula, grupo, nivel, materia, marco_nombre,
     doc.save(buf)
     buf.seek(0)
     return buf.getvalue()
+
+
+def _pdf_safe_text(texto):
+    if not texto:
+        return ""
+    reemplazos = {
+        "ℝ⁸": "R8",
+        "ℝ": "R",
+        "⁸": "8",
+        "™": "(TM)",
+        "®": "(R)",
+        "—": "-",
+        "–": "-",
+        "“": '"',
+        "”": '"',
+        "«": '"',
+        "»": '"',
+        "‘": "'",
+        "’": "'",
+        "•": "-",
+        "…": "...",
+        "≥": ">=",
+        "≤": "<=",
+        "⚡": "",
+        "🛡️": "[Protegido]",
+        "🛡": "[Protegido]",
+        "🌌": "",
+        "📄": "",
+        "★": "*",
+    }
+    out = str(texto)
+    for k, v in reemplazos.items():
+        out = out.replace(k, v)
+    return out.encode("latin-1", "replace").decode("latin-1")
+
+
+def generar_pdf_reporte(nombre, matricula, grupo, nivel, materia, marco_nombre, periodo, texto_reporte, valores_db, lang):
+    """Genera un PDF limpio en memoria con fpdf2 (encabezado, metadatos, cuerpo con tablas y resumen R8)."""
+    pdf = FPDF(orientation="P", unit="mm", format="Letter")
+    pdf.set_auto_page_break(auto=True, margin=16)
+    pdf.set_margins(18, 16, 18)
+    pdf.add_page()
+    epw = pdf.epw
+
+    # Título principal
+    pdf.set_font("Helvetica", "B", 16)
+    pdf.set_text_color(49, 46, 129)
+    pdf.cell(epw, 9, _pdf_safe_text(f"PRISMA(TM) - {TEXTS[lang]['docx_doc_title']}"), new_x="LMARGIN", new_y="NEXT")
+
+    pdf.set_font("Helvetica", "B", 10.5)
+    pdf.set_text_color(51, 65, 85)
+    sub_txt = f"{marco_nombre}" + (f"  |  {periodo}" if periodo else "")
+    pdf.multi_cell(epw, 6, _pdf_safe_text(sub_txt), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(2)
+
+    nivel_pdf = "-" if (not nivel or nivel == NIVELES_CANON[0] or str(nivel).startswith("--")) else NIVELES_DISPLAY[lang].get(nivel, nivel)
+    lbl_est = "Estudiante" if lang == "es" else "Student"
+    lbl_id = "Matricula / ID" if lang == "es" else "Student ID"
+    lbl_niv = "Nivel" if lang == "es" else "Level"
+    lbl_grp = "Grupo" if lang == "es" else "Group"
+    lbl_mat = "Asignatura" if lang == "es" else "Subject"
+    lbl_fec = "Fecha" if lang == "es" else "Date"
+
+    pdf.set_fill_color(241, 245, 249)
+    pdf.set_draw_color(203, 213, 225)
+    pdf.set_text_color(15, 23, 42)
+    pdf.set_font("Helvetica", "", 9.5)
+    meta_lines = [
+        f"{lbl_est}: {nombre or '-'}   |   {lbl_id}: {matricula or '-'}   |   {lbl_grp}: {grupo or '-'}",
+        f"{lbl_niv}: {nivel_pdf}   |   {lbl_mat}: {materia or '-'}   |   {lbl_fec}: {datetime.now().strftime('%Y-%m-%d')}",
+    ]
+    for ml in meta_lines:
+        pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(epw, 6, _pdf_safe_text(ml), border=1, fill=True, new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+
+    def _strip_md(txt):
+        return re.sub(r"\*{1,2}([^*]+?)\*{1,2}", r"\1", txt)
+
+    lineas_md = texto_reporte.splitlines()
+    i_ln = 0
+    while i_ln < len(lineas_md):
+        s = lineas_md[i_ln].strip()
+        if not s:
+            pdf.ln(2)
+            i_ln += 1
+            continue
+
+        if "|" in s and i_ln + 1 < len(lineas_md):
+            next_s = lineas_md[i_ln + 1].strip()
+            if re.match(r"^\|?[\s:-]+\|[\s|:-]+\|?$", next_s):
+                def _parse_row_pdf(row_str):
+                    cleaned = row_str.strip()
+                    if cleaned.startswith("|"):
+                        cleaned = cleaned[1:]
+                    if cleaned.endswith("|"):
+                        cleaned = cleaned[:-1]
+                    return [_pdf_safe_text(_strip_md(c.strip())) for c in cleaned.split("|")]
+
+                headers = _parse_row_pdf(s)
+                rows_md = []
+                j_ln = i_ln + 2
+                while j_ln < len(lineas_md):
+                    cand = lineas_md[j_ln].strip()
+                    if not cand or "|" not in cand:
+                        break
+                    rows_md.append(_parse_row_pdf(cand))
+                    j_ln += 1
+
+                ncols = max(len(headers), max((len(r) for r in rows_md), default=0))
+                if ncols > 0:
+                    pdf.set_font("Helvetica", "", 9)
+                    pdf.set_text_color(15, 23, 42)
+                    try:
+                        with pdf.table(borders_layout="ALL", line_height=5.5, padding=2) as tbl_pdf:
+                            r0 = tbl_pdf.row()
+                            for ci in range(ncols):
+                                r0.cell(headers[ci] if ci < len(headers) else "")
+                            for rdata in rows_md:
+                                rr = tbl_pdf.row()
+                                for ci in range(ncols):
+                                    rr.cell(rdata[ci] if ci < len(rdata) else "")
+                    except Exception:
+                        for rdata in [headers] + rows_md:
+                            pdf.set_x(pdf.l_margin)
+                            pdf.multi_cell(epw, 5.5, " | ".join(rdata), new_x="LMARGIN", new_y="NEXT")
+                    pdf.ln(3)
+                i_ln = j_ln
+                continue
+
+        pdf.set_x(pdf.l_margin)
+        if s.startswith("### "):
+            pdf.set_font("Helvetica", "B", 11)
+            pdf.set_text_color(30, 41, 59)
+            pdf.multi_cell(epw, 6.5, _pdf_safe_text(_strip_md(s[4:])), new_x="LMARGIN", new_y="NEXT")
+        elif s.startswith("## ") or s.startswith("# "):
+            hdr_t = s[3:] if s.startswith("## ") else s[2:]
+            pdf.ln(2)
+            pdf.set_font("Helvetica", "B", 12)
+            pdf.set_text_color(49, 46, 129)
+            pdf.multi_cell(epw, 7, _pdf_safe_text(_strip_md(hdr_t)), new_x="LMARGIN", new_y="NEXT")
+        elif s.startswith("- ") or s.startswith("* ") or s.startswith("• "):
+            pdf.set_font("Helvetica", "", 10)
+            pdf.set_text_color(15, 23, 42)
+            pdf.multi_cell(epw, 5.8, _pdf_safe_text("  - " + _strip_md(s[2:])), new_x="LMARGIN", new_y="NEXT")
+        else:
+            pdf.set_font("Helvetica", "", 10)
+            pdf.set_text_color(15, 23, 42)
+            pdf.multi_cell(epw, 5.8, _pdf_safe_text(_strip_md(s)), new_x="LMARGIN", new_y="NEXT")
+        i_ln += 1
+
+    # Tabla vectorial R8
+    pdf.ln(4)
+    pdf.set_x(pdf.l_margin)
+    pdf.set_font("Helvetica", "B", 11.5)
+    pdf.set_text_color(49, 46, 129)
+    pdf.multi_cell(epw, 7, _pdf_safe_text(TEXTS[lang]["docx_vec_title"]), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(1)
+    pdf.set_font("Helvetica", "", 9.2)
+    pdf.set_text_color(15, 23, 42)
+    try:
+        with pdf.table(col_widths=(105, 38, 37), borders_layout="ALL", line_height=5.5, padding=2) as vtbl_pdf:
+            rh = vtbl_pdf.row()
+            rh.cell("Dimension" if lang == "en" else "Dimension")
+            rh.cell("Accumulated (dB)" if lang == "en" else "Acumulado (dB)")
+            rh.cell("Weber-Fechner")
+            for eje in EJE_NOMBRES:
+                val_db = float(valores_db.get(eje, 0.0))
+                rr = vtbl_pdf.row()
+                rr.cell(_pdf_safe_text(EJES_DISPLAY[lang][eje]))
+                rr.cell(f"{fmt_db(val_db)} dB")
+                rr.cell(fmt_factor(val_db))
+    except Exception:
+        for eje in EJE_NOMBRES:
+            val_db = float(valores_db.get(eje, 0.0))
+            pdf.set_x(pdf.l_margin)
+            pdf.multi_cell(epw, 5.5, _pdf_safe_text(f"- {EJES_DISPLAY[lang][eje]}: {fmt_db(val_db)} dB ({fmt_factor(val_db)})"), new_x="LMARGIN", new_y="NEXT")
+
+    pdf.ln(5)
+    pdf.set_x(pdf.l_margin)
+    pdf.set_font("Helvetica", "I", 8)
+    pdf.set_text_color(100, 116, 139)
+    pdf.multi_cell(epw, 5, _pdf_safe_text(TEXTS[lang]["docx_footer"]), align="C", new_x="LMARGIN", new_y="NEXT")
+
+    out = pdf.output()
+    return bytes(out) if isinstance(out, (bytes, bytearray)) else out.encode("latin-1")
 
 
 # --- FAVICON VECTORIAL Y ESCUDO ANTI-RECARGA ---
@@ -1510,7 +1957,11 @@ def inicializar_estado():
         "json_ya_descargado": False,
         "input_nombre": "",
         "input_nivel": NIVELES_CANON[0],
+        "input_nivel_custom": "",
         "input_materia": "",
+        "input_hito_titulo": "",
+        "input_hito_titulo_manual": "",
+        "aula_browse_mode": "student",
         "input_matricula": "",
         "input_grupo": "",
         "input_nota": "",
@@ -1551,8 +2002,11 @@ if st.session_state.get("flag_reset_todo", False):
     st.session_state.input_matricula = ""
     st.session_state.input_grupo = ""
     st.session_state.input_nivel = NIVELES_CANON[0]
+    st.session_state.input_nivel_custom = ""
     st.session_state.input_materia = ""
     st.session_state.input_nota = ""
+    st.session_state.input_hito_titulo = ""
+    st.session_state.input_hito_titulo_manual = ""
     st.session_state.input_justificacion = ""
     st.session_state.input_descanso = OPCIONES_SUENO_CANON[0]
     st.session_state.input_alimentacion = OPCIONES_ALIM_CANON[0]
@@ -1575,8 +2029,16 @@ if st.session_state.get("flag_cargar_expediente") is not None:
     st.session_state.input_nombre = datos_c.get("estudiante", "")
     st.session_state.input_matricula = datos_c.get("matricula", "")
     st.session_state.input_grupo = datos_c.get("grupo", "")
-    niv_c = datos_c.get("nivel_educativo", NIVELES_CANON[0])
-    st.session_state.input_nivel = niv_c if niv_c in NIVELES_CANON else NIVELES_CANON[0]
+    niv_c = str(datos_c.get("nivel_educativo", "") or "").strip()
+    if niv_c in NIVELES_CANON and niv_c != NIVEL_CUSTOM_KEY:
+        st.session_state.input_nivel = niv_c
+        st.session_state.input_nivel_custom = ""
+    elif niv_c and not niv_c.startswith("--"):
+        st.session_state.input_nivel = NIVEL_CUSTOM_KEY
+        st.session_state.input_nivel_custom = niv_c
+    else:
+        st.session_state.input_nivel = NIVELES_CANON[0]
+        st.session_state.input_nivel_custom = ""
     st.session_state.input_materia = datos_c.get("materia", "")
     st.session_state.analisis_pendiente = None
     st.session_state.meta_analisis_pendiente = None
@@ -1598,6 +2060,56 @@ if st.session_state.get("flag_reset_calib", False):
         st.session_state[f"slider_{eje}"] = 0.0
         st.session_state[f"num_{eje}"] = 0.0
     st.session_state.flag_reset_calib = False
+
+if st.session_state.get("flag_limpiar_hito_titulo", False):
+    st.session_state.input_hito_titulo = ""
+    st.session_state.flag_limpiar_hito_titulo = False
+
+if st.session_state.get("flag_limpiar_hito_titulo_manual", False):
+    st.session_state.input_hito_titulo_manual = ""
+    st.session_state.flag_limpiar_hito_titulo_manual = False
+
+if st.session_state.get("flag_set_marco") is not None:
+    st.session_state.input_marco = st.session_state.flag_set_marco
+    st.session_state.flag_set_marco = None
+
+if st.session_state.get("flag_clear_custom_marco_inputs", False):
+    st.session_state.input_marco_custom_name = ""
+    st.session_state.input_marco_custom = ""
+    st.session_state.flag_clear_custom_marco_inputs = False
+
+if st.session_state.get("flag_cargar_ficha_blanca") is not None:
+    ficha_b = st.session_state.flag_cargar_ficha_blanca
+    st.session_state.flag_cargar_ficha_blanca = None
+    st.session_state.valores_db = {eje: 0.0 for eje in EJE_NOMBRES}
+    st.session_state.historial_observaciones = []
+    st.session_state.analisis_pendiente = None
+    st.session_state.meta_analisis_pendiente = None
+    st.session_state.reporte_curricular_generado = None
+    st.session_state.previsualizacion_manual = None
+    st.session_state["debug_raw_ollama"] = ""
+    st.session_state.input_nombre = ficha_b.get("estudiante", "")
+    st.session_state.input_matricula = ficha_b.get("matricula", "")
+    st.session_state.input_grupo = ficha_b.get("grupo", "")
+    niv_b = str(ficha_b.get("nivel_educativo", "") or "").strip()
+    if niv_b in NIVELES_CANON and niv_b != NIVEL_CUSTOM_KEY:
+        st.session_state.input_nivel = niv_b
+        st.session_state.input_nivel_custom = ""
+    elif niv_b and not niv_b.startswith("--"):
+        st.session_state.input_nivel = NIVEL_CUSTOM_KEY
+        st.session_state.input_nivel_custom = niv_b
+    else:
+        st.session_state.input_nivel = NIVELES_CANON[0]
+        st.session_state.input_nivel_custom = ""
+    st.session_state.input_materia = ficha_b.get("materia", "")
+    st.session_state.input_nota = ""
+    st.session_state.input_hito_titulo = ""
+    st.session_state.input_hito_titulo_manual = ""
+    st.session_state.input_justificacion = ""
+    st.session_state.json_ya_descargado = False
+    for eje in EJE_NOMBRES:
+        st.session_state[f"slider_{eje}"] = 0.0
+        st.session_state[f"num_{eje}"] = 0.0
 
 
 # --- ESTADO DE BLOQUEO GLOBAL (PROCESANDO O ALARMA CRÍTICA ACTIVA) ---
@@ -1667,8 +2179,9 @@ def construir_expediente_payload(nombre, matricula, grupo, nivel="", materia="",
     n_h = len(st.session_state.historial_observaciones)
     hito_str = f"_Hito{n_h:02d}" if n_h > 0 else ""
 
+    mat_slug = f"_{limpiar_cadena(materia)}" if str(materia or "").strip() else ""
     sufijo = f"_CIERRE_{ciclo_clean}.json" if es_cierre else f"{hito_str}_PRISMA.json"
-    filename = f"{fecha_iso}_{hora_iso}_{nom_clean}_{grp_clean}{sufijo}"
+    filename = f"{fecha_iso}_{hora_iso}_{nom_clean}_{grp_clean}{mat_slug}{sufijo}"
 
     exp_data = {
         "tipo_archivo": "CIERRE_CICLO" if es_cierre else "EXPEDIENTE_ACTIVO",
@@ -1678,6 +2191,11 @@ def construir_expediente_payload(nombre, matricula, grupo, nivel="", materia="",
         "grupo": grupo,
         "nivel_educativo": nivel,
         "materia": materia,
+        "ultimo_registro_educabilidad": {
+            "sueno": st.session_state.get("input_descanso", OPCIONES_SUENO_CANON[0]),
+            "alimentacion": st.session_state.get("input_alimentacion", OPCIONES_ALIM_CANON[0]),
+            "bienestar": st.session_state.get("input_bienestar", OPCIONES_BIEN_CANON[0]),
+        },
         "ultima_actualizacion": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "vector_actual_db": dict(st.session_state.valores_db),
         "historial_observaciones": list(st.session_state.historial_observaciones)
@@ -1692,6 +2210,7 @@ def guardar_expediente_disco(nombre, matricula, grupo, nivel="", materia="", cic
     filepath = os.path.join(DIR_EXPEDIENTES, filename)
     with open(filepath, "w", encoding="utf-8") as f:
         json.dump(exp_data, f, indent=2, ensure_ascii=False)
+    registrar_perfil_estudiante(nombre, matricula, grupo, nivel)
     return filename, exp_data
 
 
@@ -1714,11 +2233,11 @@ def modal_exportar_resguardo(nombre, matricula, grupo, nivel, materia):
             file_name=filename_export,
             mime="application/json",
             type="primary",
-            use_container_width=True,
+            **_STRETCH,
             on_click=marcar_descargado
         )
     with col_m2:
-        if st.button(t("modal_save_cont"), use_container_width=True):
+        if st.button(t("modal_save_cont"), **_STRETCH):
             st.rerun()
 
 
@@ -1732,7 +2251,7 @@ def modal_confirmar_reiniciar():
         st.session_state.input_nombre,
         st.session_state.input_matricula,
         st.session_state.input_grupo,
-        st.session_state.input_nivel,
+        (st.session_state.input_nivel_custom.strip() if st.session_state.input_nivel == NIVEL_CUSTOM_KEY else st.session_state.input_nivel),
         st.session_state.input_materia
     )
 
@@ -1742,7 +2261,7 @@ def modal_confirmar_reiniciar():
         file_name=filename_export,
         mime="application/json",
         type="primary",
-        use_container_width=True
+        **_STRETCH
     ):
         st.session_state.flag_reset_todo = True
         st.rerun()
@@ -1750,20 +2269,20 @@ def modal_confirmar_reiniciar():
     st.markdown("---")
     col_r1, col_r2 = st.columns([0.55, 0.45])
     with col_r1:
-        if st.button(t("modal_reset_force"), type="secondary", use_container_width=True):
+        if st.button(t("modal_reset_force"), type="secondary", **_STRETCH):
             st.session_state.flag_reset_todo = True
             st.rerun()
     with col_r2:
-        if st.button(t("modal_cancel"), use_container_width=True):
+        if st.button(t("modal_cancel"), **_STRETCH):
             st.session_state.mostrar_modal_confirmar_reiniciar = False
             st.rerun()
 
 
 # --- ENCABEZADO PRINCIPAL (PUBLIC BETA) ---
 _beta_msg = (
-    "🧪 <strong>Public Beta:</strong> PRISMA™ está en fase final de calibración comunitaria previa al lanzamiento institucional v1.0 · <a href='https://aulaviva.lat' target='_blank'>aulaviva.lat</a>"
+    "🧪 <strong>Public Beta:</strong> PRISMA™ está en fase final de calibración comunitaria previa al lanzamiento institucional v1.0 · <strong>aulaviva.lat</strong>"
     if st.session_state.lang == "es"
-    else "🧪 <strong>Public Beta:</strong> PRISMA™ is in final community calibration ahead of the institutional v1.0 release · <a href='https://aulaviva.lat' target='_blank'>aulaviva.lat</a>"
+    else "🧪 <strong>Public Beta:</strong> PRISMA™ is in final community calibration ahead of the institutional v1.0 release · <strong>aulaviva.lat</strong>"
 )
 st.markdown(f"<div class='prisma-beta-banner'>{_beta_msg}</div>", unsafe_allow_html=True)
 _sub_clean = t("app_subtitle").lstrip("# ").strip()
@@ -1848,7 +2367,7 @@ with st.sidebar:
             if st.button(
                 t("engine_install_btn").format(name=meta_sel["short"], size=meta_sel["size"]),
                 type="primary",
-                use_container_width=True,
+                **_STRETCH,
                 disabled=bloqueo_ui
             ):
                 pbar = st.progress(0.0)
@@ -1887,7 +2406,7 @@ with st.sidebar:
 
     st.markdown("---")
     st.subheader(t("wf_header"))
-    if st.button(t("btn_reset"), use_container_width=True, type="primary", disabled=bloqueo_ui):
+    if st.button(t("btn_reset"), **_STRETCH, type="primary", disabled=bloqueo_ui):
         if len(st.session_state.historial_observaciones) > 0 and not st.session_state.get("json_ya_descargado", False):
             st.session_state.mostrar_modal_confirmar_reiniciar = True
             st.rerun()
@@ -1900,7 +2419,7 @@ with st.sidebar:
             st.session_state.input_nombre,
             st.session_state.input_matricula,
             st.session_state.input_grupo,
-            st.session_state.input_nivel,
+            (st.session_state.input_nivel_custom.strip() if st.session_state.input_nivel == NIVEL_CUSTOM_KEY else st.session_state.input_nivel),
             st.session_state.input_materia
         )
         st.download_button(
@@ -1908,13 +2427,113 @@ with st.sidebar:
             data=json.dumps(data_sb, indent=2, ensure_ascii=False),
             file_name=fn_sb,
             mime="application/json",
-            use_container_width=True,
+            **_STRETCH,
             on_click=marcar_descargado,
             disabled=bloqueo_ui
         )
 
     st.markdown("---")
-    st.subheader(t("load_header"))
+    st.subheader(t("aula_header"))
+    _perfiles_aula, _recs_aula = escanear_aula_local()
+    if not _perfiles_aula and not _recs_aula:
+        st.caption(t("aula_empty"))
+    else:
+        _modo_aula = st.radio(
+            "AulaMode",
+            options=["student", "subject"],
+            format_func=lambda m: t("aula_by_student") if m == "student" else t("aula_by_subject"),
+            horizontal=True,
+            key="aula_browse_mode",
+            disabled=bloqueo_ui,
+            label_visibility="collapsed"
+        )
+        if _modo_aula == "student":
+            _stu_keys = sorted(_perfiles_aula.keys(), key=lambda k: _perfiles_aula[k]["estudiante"].lower())
+            _stu_sel = st.selectbox(
+                t("aula_pick_student"),
+                options=["__NONE__"] + _stu_keys,
+                format_func=lambda k: (
+                    ("-- Selecciona estudiante --" if st.session_state.lang == "es" else "-- Select student --")
+                    if k == "__NONE__"
+                    else f"{_perfiles_aula[k]['estudiante']}" + (f" ({_perfiles_aula[k]['grupo']})" if _perfiles_aula[k].get('grupo') else "")
+                ),
+                key="aula_stu_sel",
+                disabled=bloqueo_ui
+            )
+            if _stu_sel != "__NONE__":
+                _pf = _perfiles_aula[_stu_sel]
+                _recs_stu = sorted(
+                    [r for r in _recs_aula if r["student_key"] == _stu_sel],
+                    key=lambda r: r["ultima_actualizacion"],
+                    reverse=True
+                )
+                if st.button(t("aula_btn_blank"), key="btn_aula_blank_stu", disabled=bloqueo_ui, **_STRETCH):
+                    st.session_state.flag_cargar_ficha_blanca = {
+                        "estudiante": _pf["estudiante"],
+                        "matricula": _pf.get("matricula", ""),
+                        "grupo": _pf.get("grupo", ""),
+                        "nivel_educativo": _pf.get("nivel_educativo", ""),
+                        "materia": "",
+                    }
+                    st.rerun()
+                if _recs_stu:
+                    _rec_idx = st.selectbox(
+                        t("aula_pick_rec"),
+                        options=list(range(len(_recs_stu))),
+                        format_func=lambda i: f"{etiqueta_materia(_recs_stu[i]['materia'], st.session_state.lang)} · {_recs_stu[i]['n_hitos']} {'hitos' if st.session_state.lang == 'es' else 'obs'} ({_recs_stu[i]['ultima_actualizacion'][:10]})",
+                        key="aula_rec_stu_sel",
+                        disabled=bloqueo_ui
+                    )
+                    if st.button(t("aula_btn_open"), key="btn_aula_open_stu", type="primary", disabled=bloqueo_ui, **_STRETCH):
+                        try:
+                            with open(_recs_stu[_rec_idx]["filepath"], "r", encoding="utf-8") as _rf:
+                                st.session_state.flag_cargar_expediente = json.load(_rf)
+                            st.rerun()
+                        except Exception as _e_open:
+                            st.error(f"{t('load_err')} {_e_open}")
+        else:
+            _subjs_map = {}
+            for _r in _recs_aula:
+                _mk = _r["subject_key"]
+                if _mk not in _subjs_map:
+                    _subjs_map[_mk] = etiqueta_materia(_r["materia"], st.session_state.lang)
+            _subj_keys = sorted(_subjs_map.keys(), key=lambda k: _subjs_map[k].lower())
+            if not _subj_keys:
+                st.caption(t("aula_empty"))
+            else:
+                _subj_sel = st.selectbox(
+                    t("aula_pick_subject"),
+                    options=["__NONE__"] + _subj_keys,
+                    format_func=lambda k: (
+                        ("-- Selecciona materia --" if st.session_state.lang == "es" else "-- Select subject --")
+                        if k == "__NONE__"
+                        else _subjs_map[k]
+                    ),
+                    key="aula_subj_sel",
+                    disabled=bloqueo_ui
+                )
+                if _subj_sel != "__NONE__":
+                    _recs_mat = sorted(
+                        [r for r in _recs_aula if r["subject_key"] == _subj_sel],
+                        key=lambda r: r["estudiante"].lower()
+                    )
+                    _rm_idx = st.selectbox(
+                        t("aula_pick_rec"),
+                        options=list(range(len(_recs_mat))),
+                        format_func=lambda i: f"{_recs_mat[i]['estudiante']}" + (f" ({_recs_mat[i]['grupo']})" if _recs_mat[i].get('grupo') else "") + f" · {_recs_mat[i]['n_hitos']} {'hitos' if st.session_state.lang == 'es' else 'obs'}",
+                        key="aula_rec_mat_sel",
+                        disabled=bloqueo_ui
+                    )
+                    if st.button(t("aula_btn_open"), key="btn_aula_open_mat", type="primary", disabled=bloqueo_ui, **_STRETCH):
+                        try:
+                            with open(_recs_mat[_rm_idx]["filepath"], "r", encoding="utf-8") as _rf:
+                                st.session_state.flag_cargar_expediente = json.load(_rf)
+                            st.rerun()
+                        except Exception as _e_open:
+                            st.error(f"{t('load_err')} {_e_open}")
+
+    st.markdown("---")
+    st.subheader(t("load_header_ext"))
     archivo_cargado = st.file_uploader(
         t("load_uploader"),
         type=["json"],
@@ -1922,7 +2541,7 @@ with st.sidebar:
         help=t("load_help")
     )
 
-    btn_importar = st.button(t("btn_load"), disabled=(archivo_cargado is None or bloqueo_ui), use_container_width=True)
+    btn_importar = st.button(t("btn_load"), disabled=(archivo_cargado is None or bloqueo_ui), **_STRETCH)
     if btn_importar and archivo_cargado is not None:
         try:
             datos = json.load(archivo_cargado)
@@ -1955,7 +2574,7 @@ with st.sidebar:
             "- 🔒 **Trayectoria histórica multi-ciclo** en el espejo ℝ⁸\n"
             "- 🔒 **Consolidación por grupo y despliegue escolar 100 % sin internet**"
         )
-        st.info("¿Te interesa para tu escuela? Escribe a **prisma@aulaviva.lat** o visita [aulaviva.lat](https://aulaviva.lat)")
+        st.info("¿Te interesa para tu escuela? Escribe a **prisma@aulaviva.lat** o visita **aulaviva.lat**")
     else:
         st.markdown(
             "- 🔒 **Batch official report generation** (full group or cohort `.docx` exports, ready for educator validation)\n"
@@ -1963,7 +2582,7 @@ with st.sidebar:
             "- 🔒 **Multi-cycle historical trajectory** in the ℝ⁸ mirror\n"
             "- 🔒 **Group consolidation & air-gapped school-wide deployment**"
         )
-        st.info("Interested for your school? Contact **prisma@aulaviva.lat** or visit [aulaviva.lat](https://aulaviva.lat)")
+        st.info("Interested for your school? Contact **prisma@aulaviva.lat** or visit **aulaviva.lat**")
 
 
 # --- SECCIÓN 1: FICHA DEL ESTUDIANTE ---
@@ -1995,11 +2614,24 @@ with col_ctx2:
     st.markdown(f"<div class='prisma-field-lbl'>{t('lbl_subject')}</div>", unsafe_allow_html=True)
     materia_in = st.text_input("f_subject", key="input_materia", placeholder="STEM / Lab", disabled=bloqueo_ui, label_visibility="collapsed")
 
+nivel_custom_in = ""
+if nivel_in == NIVEL_CUSTOM_KEY:
+    st.markdown(f"<div class='prisma-field-lbl'>{t('lbl_level_custom')}</div>", unsafe_allow_html=True)
+    nivel_custom_in = st.text_input(
+        "f_level_custom",
+        key="input_nivel_custom",
+        placeholder=t("ph_level_custom"),
+        disabled=bloqueo_ui,
+        label_visibility="collapsed"
+    )
+
+nivel_efectivo = nivel_custom_in.strip() if nivel_in == NIVEL_CUSTOM_KEY else nivel_in
+
 if mat_in and nom_in:
     st.session_state.estudiantes_db[mat_in] = {
         "nombre": nom_in,
         "grupo": grp_in,
-        "nivel": nivel_in,
+        "nivel": nivel_efectivo,
         "materia": materia_in
     }
 
@@ -2048,28 +2680,41 @@ col_izq, col_der = st.columns([0.46, 0.54])
 with col_izq:
     # --- SECCIÓN 3: NOTA NARRATIVA ---
     st.subheader(t("sec3_title"))
+    _lock_analizar = bloqueo_ui or (st.session_state.analisis_pendiente is not None)
     with st.form(key="form_nota_docente", clear_on_submit=False):
+        st.markdown(f"<div class='prisma-field-lbl'>{t('lbl_hito_title')}</div>", unsafe_allow_html=True)
+        st.text_input(
+            "f_hito_title",
+            key="input_hito_titulo",
+            placeholder=t("ph_hito_title"),
+            disabled=_lock_analizar,
+            label_visibility="collapsed"
+        )
         st.markdown(f"<div class='prisma-field-lbl'>{t('lbl_note')}</div>", unsafe_allow_html=True)
         nota_docente = st.text_area(
             "f_note",
             key="input_nota",
             height=130,
-            disabled=bloqueo_ui,
+            disabled=_lock_analizar,
             label_visibility="collapsed"
         )
         st.caption(t("ph_note"))
         btn_analizar = st.form_submit_button(
             t("btn_analyze") if not st.session_state.procesando else t("btn_analyzing"),
             type="primary",
-            use_container_width=True,
-            disabled=bloqueo_ui
+            disabled=_lock_analizar,
+            **_STRETCH
         )
+    if st.session_state.analisis_pendiente is not None and not alerta_critica_activa:
+        st.caption(t("hint_pending_ia"))
 
     if btn_analizar and not st.session_state.procesando:
         if not nom_in.strip():
             st.error(t("err_no_name"))
         elif nivel_in == NIVELES_CANON[0]:
             st.error(t("err_no_level"))
+        elif nivel_in == NIVEL_CUSTOM_KEY and not nivel_custom_in.strip():
+            st.error(t("err_no_level_custom"))
         elif not nota_docente.strip():
             st.error(t("err_no_note"))
         else:
@@ -2086,9 +2731,14 @@ with col_izq:
                 sueno_val = st.session_state.get("input_descanso", OPCIONES_SUENO_CANON[0])
                 nutri_val = st.session_state.get("input_alimentacion", OPCIONES_ALIM_CANON[0])
                 bienestar_val = st.session_state.get("input_bienestar", OPCIONES_BIEN_CANON[0])
+                es_todo_optimo = (
+                    sueno_val == OPCIONES_SUENO_CANON[1]
+                    and nutri_val == OPCIONES_ALIM_CANON[1]
+                    and bienestar_val == OPCIONES_BIEN_CANON[1]
+                )
 
                 if st.session_state.lang == "en":
-                    nivel_ctx = NIVELES_DISPLAY["en"].get(nivel_in, nivel_in)
+                    nivel_ctx = NIVELES_DISPLAY["en"].get(nivel_efectivo, nivel_efectivo)
                     bio_items = []
                     if sueno_val != OPCIONES_SUENO_CANON[0]:
                         bio_items.append(f"Sleep: [{OPCIONES_SUENO_DISPLAY['en'].get(sueno_val, sueno_val)}]")
@@ -2096,7 +2746,8 @@ with col_izq:
                         bio_items.append(f"Food/Nutrition: [{OPCIONES_ALIM_DISPLAY['en'].get(nutri_val, nutri_val)}]")
                     if bienestar_val != OPCIONES_BIEN_CANON[0]:
                         bio_items.append(f"Holistic well-being: [{OPCIONES_BIEN_DISPLAY['en'].get(bienestar_val, bienestar_val)}]")
-                    bio_line = f"- Biopsychosocial record: {' | '.join(bio_items)}\n" if bio_items else ""
+                    opt_hint_en = " (Confirmed optimal baseline: semaforo MUST be VERDE unless narrative explicitly reports physical/somatic distress or critical life-safety risk)" if es_todo_optimo else ""
+                    bio_line = f"- Biopsychosocial record: {' | '.join(bio_items)}{opt_hint_en}\n" if bio_items else ""
                     encabezado_contexto = (
                         f"FORMATIVE CONTEXT:\n"
                         f"- Student: {nom_in}\n"
@@ -2113,11 +2764,12 @@ with col_izq:
                         bio_items.append(f"Nutrición: [{nutri_val}]")
                     if bienestar_val != OPCIONES_BIEN_CANON[0]:
                         bio_items.append(f"Bienestar integral: [{bienestar_val}]")
-                    bio_line = f"- Registro sociofisiológico: {' | '.join(bio_items)}\n" if bio_items else ""
+                    opt_hint_es = " (Condición basal óptima confirmada: semaforo DEBE ser VERDE salvo que la nota reporte malestar físico/somático explícito o riesgo vital)" if es_todo_optimo else ""
+                    bio_line = f"- Registro sociofisiológico: {' | '.join(bio_items)}{opt_hint_es}\n" if bio_items else ""
                     encabezado_contexto = (
                         f"CONTEXTO FORMATIVO:\n"
                         f"- Estudiante: {nom_in}\n"
-                        f"- Nivel Educativo: {nivel_in}\n"
+                        f"- Nivel Educativo: {nivel_efectivo}\n"
                         f"- Asignatura / Espacio: {materia_in if materia_in else 'General'}\n"
                         f"{bio_line}"
                     )
@@ -2209,22 +2861,51 @@ with col_izq:
                             or "Parcial" in nutri_val
                             or "Malestar moderado" in bienestar_val
                         )
+                        forzado_a_verde = False
                         if es_rojo_explicito and "ROJO" not in semaforo_ia:
                             semaforo_ia = "ROJO"
                             res_json.setdefault("estado_educabilidad", {})["semaforo"] = "ROJO"
                         elif es_amarillo_explicito and semaforo_ia == "VERDE":
                             semaforo_ia = "AMARILLO"
                             res_json.setdefault("estado_educabilidad", {})["semaforo"] = "AMARILLO"
+                        elif not es_rojo_explicito and not es_amarillo_explicito and semaforo_ia != "VERDE":
+                            if not detectar_senal_somatica_texto(texto_nota):
+                                semaforo_ia = "VERDE"
+                                forzado_a_verde = True
+                                est_out = res_json.setdefault("estado_educabilidad", {})
+                                est_out["semaforo"] = "VERDE"
+                                est_out["analisis_previo_educabilidad"] = (
+                                    "Condición basal estable; aplicar criterios estándar."
+                                    if st.session_state.lang == "es"
+                                    else "Stable baseline condition; apply standard criteria."
+                                )
+                                est_out["advertencia_pedagogica"] = (
+                                    "Condición sociofisiológica basal estable."
+                                    if st.session_state.lang == "es"
+                                    else "Stable biopsychosocial baseline."
+                                )
 
                     deltas_calculados = procesar_evaluacion_ejes(
-                        eval_ejes, semaforo_ia, es_critico, lang=st.session_state.lang
+                        eval_ejes,
+                        semaforo_ia,
+                        es_critico,
+                        lang=st.session_state.lang,
+                        forzado_a_verde=(False if es_critico else forzado_a_verde)
                     )
 
                     st.session_state.analisis_pendiente = {
                         "modo": "SIMPLE",
                         "hitos": [{
                             "sub_idx": 1,
+                            "titulo_hito": st.session_state.get("input_hito_titulo", "").strip(),
                             "nota": texto_nota,
+                            "registro_educabilidad": {
+                                "sueno": sueno_val,
+                                "alimentacion": nutri_val,
+                                "bienestar": bienestar_val,
+                            },
+                            "modelo_usado": modelo_actual,
+                            "idioma_ui": st.session_state.lang,
                             "deltas": deltas_calculados,
                             "resultado_ia": res_json
                         }]
@@ -2260,12 +2941,16 @@ with col_izq:
 
                 col_cr1, col_cr2 = st.columns([0.62, 0.38])
                 with col_cr1:
-                    if st.button(t("btn_crit_log"), type="primary", use_container_width=True, disabled=st.session_state.procesando):
+                    if st.button(t("btn_crit_log"), type="primary", **_STRETCH, disabled=st.session_state.procesando):
                         for item in hitos_p:
                             st.session_state.historial_observaciones.append({
                                 "tipo": "ALERTA_CRITICA",
                                 "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                "titulo_hito": item.get("titulo_hito", ""),
                                 "nota": item["nota"],
+                                "registro_educabilidad": item.get("registro_educabilidad", {}),
+                                "modelo_usado": item.get("modelo_usado", ""),
+                                "idioma_ui": item.get("idioma_ui", st.session_state.lang),
                                 "deltas": {eje: 0.0 for eje in EJE_NOMBRES},
                                 "resultado_ia": item["resultado_ia"],
                                 "vector_snapshot": dict(st.session_state.valores_db)
@@ -2274,14 +2959,16 @@ with col_izq:
                         st.session_state.previsualizacion_manual = None
                         st.session_state.json_ya_descargado = False
                         st.session_state.flag_limpiar_nota = True
-                        guardar_expediente_disco(nom_in, mat_in, grp_in, nivel_in, materia_in)
+                        st.session_state.flag_limpiar_hito_titulo = True
+                        guardar_expediente_disco(nom_in, mat_in, grp_in, nivel_efectivo, materia_in)
                         st.session_state.mostrar_modal_resguardo = True
                         st.rerun()
                 with col_cr2:
-                    if st.button(t("btn_crit_discard"), use_container_width=True, disabled=st.session_state.procesando):
+                    if st.button(t("btn_crit_discard"), disabled=st.session_state.procesando, **_STRETCH):
                         st.session_state.analisis_pendiente = None
                         st.session_state.previsualizacion_manual = None
                         st.session_state.flag_limpiar_nota = True
+                        st.session_state.flag_limpiar_hito_titulo = True
                         st.rerun()
             else:
                 st.markdown(t("staging_title"))
@@ -2318,7 +3005,7 @@ with col_izq:
                             pct_str = " (0%)" if protegido_cero else f" ({pct_val:+d}%)"
                             color_tag = (
                                 f":blue[**0.0 dB**{pct_str}]" if protegido_cero
-                                else (f":green[**{fmt_db(d_val)} dB**{pct_str}]" if d_val > 0 else f":red[**{fmt_db(d_val)} dB**{pct_str}]")
+                                else f":green[**{fmt_db(d_val)} dB**{pct_str}]"
                             )
                             tag_socio = obtener_tag_sociofisiologico(d_val, semaforo, basal_pct=basal_val, final_pct=pct_val)
                             st.markdown(f"  └ **{eje_label(n_eje)}:** {color_tag}{tag_socio} — *{razon}*")
@@ -2328,14 +3015,18 @@ with col_izq:
                 st.markdown("---")
                 col_s1, col_s2 = st.columns([0.55, 0.45])
                 with col_s1:
-                    if st.button(t("btn_accept"), type="primary", use_container_width=True, disabled=bloqueo_ui):
+                    if st.button(t("btn_accept"), type="primary", disabled=bloqueo_ui, **_STRETCH):
                         for item in hitos_p:
                             for eje, d_val in item["deltas"].items():
                                 st.session_state.valores_db[eje] = round(st.session_state.valores_db[eje] + float(d_val), 1)
                             st.session_state.historial_observaciones.append({
                                 "tipo": "IA",
                                 "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                "titulo_hito": item.get("titulo_hito", ""),
                                 "nota": item["nota"],
+                                "registro_educabilidad": item.get("registro_educabilidad", {}),
+                                "modelo_usado": item.get("modelo_usado", ""),
+                                "idioma_ui": item.get("idioma_ui", st.session_state.lang),
                                 "deltas": item["deltas"],
                                 "resultado_ia": item["resultado_ia"],
                                 "vector_snapshot": dict(st.session_state.valores_db)
@@ -2344,12 +3035,13 @@ with col_izq:
                         st.session_state.previsualizacion_manual = None
                         st.session_state.json_ya_descargado = False
                         st.session_state.flag_limpiar_nota = True
-                        guardar_expediente_disco(nom_in, mat_in, grp_in, nivel_in, materia_in)
+                        st.session_state.flag_limpiar_hito_titulo = True
+                        guardar_expediente_disco(nom_in, mat_in, grp_in, nivel_efectivo, materia_in)
                         st.session_state.mostrar_modal_resguardo = True
                         st.rerun()
 
                 with col_s2:
-                    if st.button(t("btn_reject"), use_container_width=True, disabled=bloqueo_ui):
+                    if st.button(t("btn_reject"), **_STRETCH, disabled=bloqueo_ui):
                         st.session_state.analisis_pendiente = None
                         st.session_state.previsualizacion_manual = None
                         st.rerun()
@@ -2392,6 +3084,14 @@ with col_izq:
                 label_visibility="collapsed"
             )
 
+    st.markdown(f"<div class='prisma-field-lbl'>{t('lbl_hito_title_manual')}</div>", unsafe_allow_html=True)
+    st.text_input(
+        "f_hito_title_manual",
+        key="input_hito_titulo_manual",
+        placeholder=t("ph_hito_title"),
+        disabled=bloqueo_ui,
+        label_visibility="collapsed"
+    )
     st.markdown(f"<div class='prisma-field-lbl'>{t('lbl_justif')}</div>", unsafe_allow_html=True)
     justificacion_docente = st.text_area(
         "f_justif",
@@ -2402,11 +3102,13 @@ with col_izq:
     )
     st.caption(t("ph_justif"))
 
-    if st.button(t("btn_prev_manual"), type="secondary", use_container_width=True, disabled=bloqueo_ui):
+    if st.button(t("btn_prev_manual"), type="secondary", disabled=bloqueo_ui, **_STRETCH):
         if not nom_in.strip():
             st.error(t("err_no_name"))
         elif nivel_in == NIVELES_CANON[0]:
             st.error(t("err_no_level"))
+        elif nivel_in == NIVEL_CUSTOM_KEY and not nivel_custom_in.strip():
+            st.error(t("err_no_level_custom"))
         elif justificacion_docente.strip():
             deltas_propuestos = {eje: float(st.session_state[f"num_{eje}"]) for eje in EJE_NOMBRES}
             if any(abs(v) > 0.001 for v in deltas_propuestos.values()):
@@ -2432,7 +3134,7 @@ with col_izq:
             st.markdown("---")
             col_m1, col_m2 = st.columns([0.62, 0.38])
             with col_m1:
-                if st.button(t("btn_manual_confirm"), type="primary", use_container_width=True, disabled=bloqueo_ui):
+                if st.button(t("btn_manual_confirm"), type="primary", **_STRETCH, disabled=bloqueo_ui):
                     # 1) Si hay análisis de PRISMA pendiente, registrarlo PRIMERO para conservar el orden causal (#N PRISMA -> #N+1 Manual)
                     if hay_ia_pendiente:
                         for item in st.session_state.analisis_pendiente["hitos"]:
@@ -2441,13 +3143,18 @@ with col_izq:
                             st.session_state.historial_observaciones.append({
                                 "tipo": "IA",
                                 "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                                "titulo_hito": item.get("titulo_hito", ""),
                                 "nota": item["nota"],
+                                "registro_educabilidad": item.get("registro_educabilidad", {}),
+                                "modelo_usado": item.get("modelo_usado", ""),
+                                "idioma_ui": item.get("idioma_ui", st.session_state.lang),
                                 "deltas": item["deltas"],
                                 "resultado_ia": item["resultado_ia"],
                                 "vector_snapshot": dict(st.session_state.valores_db)
                             })
                         st.session_state.analisis_pendiente = None
                         st.session_state.flag_limpiar_nota = True
+                        st.session_state.flag_limpiar_hito_titulo = True
 
                     # 2) Luego registrar el ajuste manual docente sobre ese estado
                     for eje in EJE_NOMBRES:
@@ -2455,6 +3162,7 @@ with col_izq:
                     st.session_state.historial_observaciones.append({
                         "tipo": "MANUAL",
                         "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                        "titulo_hito": st.session_state.get("input_hito_titulo_manual", "").strip(),
                         "justificacion": st.session_state.input_justificacion,
                         "deltas": st.session_state.previsualizacion_manual,
                         "vector_snapshot": dict(st.session_state.valores_db)
@@ -2462,12 +3170,13 @@ with col_izq:
                     st.session_state.previsualizacion_manual = None
                     st.session_state.json_ya_descargado = False
                     st.session_state.flag_limpiar_justificacion = True
+                    st.session_state.flag_limpiar_hito_titulo_manual = True
                     st.session_state.flag_reset_calib = True
-                    guardar_expediente_disco(nom_in, mat_in, grp_in, nivel_in, materia_in)
+                    guardar_expediente_disco(nom_in, mat_in, grp_in, nivel_efectivo, materia_in)
                     st.session_state.mostrar_modal_resguardo = True
                     st.rerun()
             with col_m2:
-                if st.button(t("btn_manual_cancel"), use_container_width=True, disabled=bloqueo_ui):
+                if st.button(t("btn_manual_cancel"), **_STRETCH, disabled=bloqueo_ui):
                     st.session_state.previsualizacion_manual = None
                     st.rerun()
 
@@ -2492,7 +3201,9 @@ with col_izq:
                 etiqueta_tipo = t("tag_tabula")
 
             ts = obs.get("timestamp", "")
-            with st.expander(f"#{num_obs} — {ts} [{etiqueta_tipo}]", expanded=(num_obs == len(st.session_state.historial_observaciones))):
+            tit_h = str(obs.get("titulo_hito", "") or "").strip()
+            tit_lbl = f" — {tit_h}" if tit_h else ""
+            with st.expander(f"#{num_obs}{tit_lbl} — {ts} [{etiqueta_tipo}]", expanded=(num_obs == len(st.session_state.historial_observaciones))):
                 if tipo_hito == "ALERTA_CRITICA":
                     st.error(t("crit_title"))
                     if obs.get("nota"):
@@ -2536,7 +3247,7 @@ with col_izq:
                             pct_str = " (0%)" if protegido_cero else (f" ({pct_eje:+d}%)" if isinstance(pct_eje, int) else "")
                             color_tag = (
                                 f":blue[**0.0 dB**{pct_str}]" if protegido_cero
-                                else (f":green[**{fmt_db(delta)} dB**{pct_str}]" if delta > 0 else f":red[**{fmt_db(delta)} dB**{pct_str}]")
+                                else f":green[**{fmt_db(delta)} dB**{pct_str}]"
                             )
                             tag_socio_hist = obtener_tag_sociofisiologico(delta, sem_hist, basal_pct=basal_eje, final_pct=pct_eje if isinstance(pct_eje, int) else None)
                             st.markdown(f"• **{eje_label(n_eje)}:** {color_tag}{tag_socio_hist} — *{razon}*")
@@ -2550,105 +3261,7 @@ with col_izq:
                 else:
                     st.write(f'{t("hist_trans_lbl")} *"{obs.get("justificacion", "")}"*')
 
-    # --- SECCIÓN 5: META-ANÁLISIS DE TRAYECTORIA ---
-    st.markdown("---")
-    st.subheader(t("sec4_title"))
-    st.caption(t("sec4_caption"))
-
-    if st.button(t("btn_meta"), use_container_width=True, disabled=bloqueo_ui):
-        if not nom_in.strip():
-            st.error(t("err_no_name"))
-        elif len(st.session_state.historial_observaciones) < 2:
-            st.warning(t("err_meta_min"))
-        else:
-            modelo_meta = resolver_modelo_ollama(st.session_state.get("modelo_activo", "prisma-engine-4b"), st.session_state.lang)
-            with st.spinner(t("spinner_meta").format(model=modelo_meta)):
-                try:
-                    resumen_comp = compactar_expediente_para_reporte(
-                        nom_in, nivel_in, materia_in, grp_in,
-                        st.session_state.valores_db,
-                        st.session_state.historial_observaciones
-                    )
-                    lang_meta = "ESPAÑOL" if st.session_state.lang == "es" else "ENGLISH"
-                    meta_sys = (
-                        f"You are PRISMA-Engine in LONGITUDINAL META-ANALYSIS mode. Respond in {lang_meta} inside a strict JSON object:\n"
-                        '{"diagnostico_general": "Brief holistic synthesis of trajectory strengths, dialectic balance, and growth horizon.", '
-                        '"evaluacion_ejes": {"Indagacion_Investigacion": {"razonamiento": "...", "polaridad": "CRECIMIENTO|REGRESION|NEUTRO", "delta_pct": 0}, ... (all 8 canonical keys)}}.\n'
-                        "Only propose small fine-tuning holistic deltas (0% to 15%) if longitudinal synergy clearly justifies it; otherwise use NEUTRO and 0."
-                    )
-                    response_meta = post_ollama_generate(
-                        {
-                            "model": modelo_meta,
-                            "system": meta_sys,
-                            "prompt": resumen_comp,
-                            "format": "json",
-                            "think": False,
-                            "options": {"temperature": 0.0, "num_predict": 2048, "num_ctx": 8192},
-                            "stream": False
-                        },
-                        timeout=180
-                    )
-                    if response_meta.status_code == 200:
-                        meta_res = parsear_json_ollama(limpiar_salida_llm(response_meta.json().get("response", "")))
-                        if meta_res and isinstance(meta_res, dict):
-                            eval_meta = meta_res.get("evaluacion_ejes", {})
-                            overrides = {}
-                            for c_j, n_eje in MAPEO_EJES.items():
-                                item_m = eval_meta.get(c_j, {}) if isinstance(eval_meta, dict) else {}
-                                pol_m = str(item_m.get("polaridad", "NEUTRO")).upper()
-                                mag_m = abs(int(item_m.get("delta_pct", 0))) if isinstance(item_m, dict) else 0
-                                pct_m = -mag_m if (pol_m == "REGRESION" and mag_m > 0) else (mag_m if (pol_m == "CRECIMIENTO" and mag_m > 0) else 0)
-                                overrides[n_eje] = calcular_delta_db(pct_m)
-                            st.session_state.meta_analisis_pendiente = {
-                                "diagnostico_general": meta_res.get("diagnostico_general", meta_res.get("resumen", "")),
-                                "deltas": overrides,
-                                "resultado_ia": meta_res
-                            }
-                            st.rerun()
-                        else:
-                            st.error("⚠️ Invalid JSON returned during Meta-Analysis.")
-                    else:
-                        st.error(f"⚠️ HTTP {response_meta.status_code} (Ollama).")
-                except Exception as e:
-                    st.error(f"⚠️ Error Ollama: {e}")
-
-    if st.session_state.meta_analisis_pendiente and not alerta_critica_activa:
-        with st.container(border=True):
-            st.markdown(t("meta_card_title"))
-            m_data = st.session_state.meta_analisis_pendiente
-            if m_data.get("diagnostico_general"):
-                st.write(f"*{m_data['diagnostico_general']}*")
-            eval_m = m_data.get("resultado_ia", {}).get("evaluacion_ejes", {})
-            for c_j, n_eje in MAPEO_EJES.items():
-                d_m = m_data["deltas"].get(n_eje, 0.0)
-                razon_m = eval_m.get(c_j, {}).get("razonamiento", "") if isinstance(eval_m, dict) else ""
-                if abs(d_m) > 0.01 or razon_m:
-                    st.write(f"• **{eje_label(n_eje)}:** `{fmt_db(d_m)} dB` — {razon_m}")
-
-            col_ma1, col_ma2 = st.columns([0.62, 0.38])
-            with col_ma1:
-                if st.button(t("btn_meta_accept"), type="primary", use_container_width=True, disabled=bloqueo_ui):
-                    for eje, d_m in m_data["deltas"].items():
-                        st.session_state.valores_db[eje] = round(st.session_state.valores_db[eje] + float(d_m), 1)
-                    st.session_state.historial_observaciones.append({
-                        "tipo": "META_ANALISIS",
-                        "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                        "justificacion": m_data.get("diagnostico_general", "Meta-análisis PRISMA™."),
-                        "deltas": m_data["deltas"],
-                        "resultado_ia": m_data["resultado_ia"],
-                        "vector_snapshot": dict(st.session_state.valores_db)
-                    })
-                    st.session_state.meta_analisis_pendiente = None
-                    st.session_state.json_ya_descargado = False
-                    guardar_expediente_disco(nom_in, mat_in, grp_in, nivel_in, materia_in)
-                    st.session_state.mostrar_modal_resguardo = True
-                    st.rerun()
-            with col_ma2:
-                if st.button(t("btn_meta_discard"), use_container_width=True, disabled=bloqueo_ui):
-                    st.session_state.meta_analisis_pendiente = None
-                    st.rerun()
-
-    # --- SECCIÓN 6: REPORTE OFICIAL + EXPORTACIÓN .DOCX ---
+    # --- SECCIÓN 5: REPORTE OFICIAL + EXPORTACIÓN .DOCX / .PDF ---
     st.markdown("---")
     st.subheader(t("sec5_title"))
     st.caption(t("sec5_caption"))
@@ -2695,7 +3308,7 @@ with col_izq:
                 nueva_lista = [x for x in saved_marcos if x.get("id") != m_obj["id"]]
                 st.session_state.custom_marcos = nueva_lista
                 guardar_config_local(custom_marcos=nueva_lista)
-                st.session_state.input_marco = MARCO_PLACEHOLDER
+                st.session_state.flag_set_marco = MARCO_PLACEHOLDER
                 st.rerun()
     elif marco_sel == "CUSTOM":
         new_m_name = st.text_input(
@@ -2717,12 +3330,16 @@ with col_izq:
                 nueva_lista = list(saved_marcos) + [nuevo_m]
                 st.session_state.custom_marcos = nueva_lista
                 guardar_config_local(custom_marcos=nueva_lista)
-                st.session_state.input_marco = f"custom:{nuevo_m['id']}"
+                st.session_state.flag_set_marco = f"custom:{nuevo_m['id']}"
+                st.session_state.flag_clear_custom_marco_inputs = True
                 st.rerun()
             else:
                 st.warning(t("err_custom_empty"))
 
-    if st.button(t("btn_gen_report"), type="secondary", use_container_width=True, disabled=bloqueo_ui):
+    _lock_gen_rep = bloqueo_ui or (st.session_state.reporte_curricular_generado is not None)
+    if st.session_state.reporte_curricular_generado is not None and not alerta_critica_activa:
+        st.caption(t("hint_pending_rep"))
+    if st.button(t("btn_gen_report"), type="secondary", disabled=_lock_gen_rep, **_STRETCH):
         if not nom_in.strip():
             st.error(t("err_no_name"))
         elif len(st.session_state.historial_observaciones) < 1:
@@ -2754,7 +3371,7 @@ with col_izq:
             with st.spinner(t("spinner_report").format(fw=fw_nombre, model=modelo_rep)):
                 try:
                     resumen_exp = compactar_expediente_para_reporte(
-                        nom_in, nivel_in, materia_in, grp_in,
+                        nom_in, nivel_efectivo, materia_in, grp_in,
                         st.session_state.valores_db,
                         st.session_state.historial_observaciones
                     )
@@ -2766,7 +3383,7 @@ with col_izq:
                             f"Write EXCLUSIVELY in ENGLISH a clear, humanistic, concise official progress report ready for a school portal or families. "
                             f"Do NOT include thinking steps, meta-commentary, or preambles; begin directly with the report content. "
                             f"Do NOT return JSON or code blocks; deliver clean prose with brief headings (##) and bullet points where helpful. "
-                            f"Anchor every statement strictly to the evidence provided; never invent facts or arbitrary numerical grades. "
+                            f"STRICT ANTI-INVENTION RUBRIC RULE: Anchor every statement strictly to the evidence provided. If a rubric criterion, attribute, or table row has no factual classroom evidence in the record, explicitly state 'No direct classroom evidence recorded yet'; NEVER invent facts, scores, behaviors, or arbitrary numerical grades to fill empty rubric fields. "
                             f"ETHICS OF CARE RULE: YELLOW and RED educability indicators reflect biopsychosocial conditions (somatic fatigue, pain, partial nutrition, or household care load), NEVER misconduct or moral failure. If an emotional outburst occurred under a yellow or red baseline, contextualize it explicitly with empathy—noting that the recorded strain may have contributed—without stigmatizing the student. Avoid clinical or alarmist labels (such as 'High Risk'); describe yellow/red states in humane educational language (such as 'elevated somatic or personal strain'), reserving risk terminology exclusively for critical safeguarding alerts.\n\n"
                             f"REQUESTED CURRICULAR FRAMEWORK ({fw_nombre}):\n{guia_fw}"
                         )
@@ -2781,7 +3398,7 @@ with col_izq:
                             f"Redacta EXCLUSIVAMENTE en {lang_rep} un reporte oficial, claro, humanista, conciso y listo para entregar en plataforma escolar o a familias. "
                             f"NO incluyas proceso de pensamiento, análisis previo ni preámbulos; empieza directamente con el contenido del reporte. "
                             f"NO devuelvas JSON ni bloques de código; entrega prosa clara con subtítulos breves (##) y viñetas donde aporte legibilidad. "
-                            f"Ancla cada afirmación únicamente a las evidencias provistas; no inventes hechos ni calificaciones numéricas arbitrarias. "
+                            f"REGLA ESTRICTA ANTI-INVENCIÓN EN RÚBRICAS: Ancla cada afirmación únicamente a las evidencias provistas. Si un criterio, rubro o fila de la rúbrica no cuenta con evidencia factual registrada en el expediente, indica explícitamente 'Sin evidencia directa registrada aún'; JAMÁS inventes hechos, puntajes, conductas ni calificaciones numéricas arbitrarias para rellenar espacios vacíos. "
                             f"REGLA DE ÉTICA DEL CUIDADO: Los semáforos AMARILLO y ROJO reflejan condiciones de educabilidad (fatiga somática, dolor, alimentación parcial o carga doméstica), JAMÁS mala conducta ni fallas morales. Si existió un episodio de frustración o desborde bajo semáforo amarillo o rojo, contextualízalo explícitamente con empatía señalando que la vulnerabilidad registrada pudo alimentar dicho episodio, sin estigmatizar al estudiante. Evita terminología clínica o alarmista (como 'High Risk' o 'alto riesgo'); describe los estados amarillo o rojo en lenguaje educativo y humano (como 'desgaste somático o personal elevado'), reservando lenguaje de riesgo únicamente para alertas críticas.\n\n"
                             f"MARCO CURRICULAR SOLICITADO ({fw_nombre}):\n{guia_fw}"
                         )
@@ -2833,28 +3450,47 @@ with col_izq:
             )
             st.session_state.reporte_curricular_generado["texto"] = texto_editado
 
-            col_rd1, col_rd2 = st.columns([0.65, 0.35])
+            mat_rep_slug = f"_{limpiar_cadena(materia_in)}" if str(materia_in or "").strip() else ""
+            base_rep_fn = f"{datetime.now().strftime('%y%m%d')}_{limpiar_cadena(nom_in)}{mat_rep_slug}_{rep_obj['marco_key']}_PRISMA"
+            col_rd1, col_rd2, col_rd3 = st.columns([0.38, 0.36, 0.26])
             with col_rd1:
                 if DOCX_DISPONIBLE:
                     docx_bytes = generar_docx_reporte(
-                        nom_in, mat_in, grp_in, nivel_in, materia_in,
+                        nom_in, mat_in, grp_in, nivel_efectivo, materia_in,
                         rep_obj["marco_nombre"], rep_obj["periodo"],
                         texto_editado, st.session_state.valores_db, rep_obj.get("lang", st.session_state.lang)
                     )
-                    fn_docx = f"{datetime.now().strftime('%y%m%d')}_{limpiar_cadena(nom_in)}_{rep_obj['marco_key']}_PRISMA.docx"
                     st.download_button(
                         label=t("btn_dl_docx"),
                         data=docx_bytes,
-                        file_name=fn_docx,
+                        file_name=f"{base_rep_fn}.docx",
                         mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                         type="primary",
-                        use_container_width=True,
-                        disabled=bloqueo_ui
+                        disabled=bloqueo_ui,
+                        **_STRETCH
                     )
                 else:
                     st.warning(t("docx_missing"))
             with col_rd2:
-                if st.button(t("btn_clear_report"), use_container_width=True, disabled=bloqueo_ui):
+                if PDF_DISPONIBLE:
+                    pdf_bytes = generar_pdf_reporte(
+                        nom_in, mat_in, grp_in, nivel_efectivo, materia_in,
+                        rep_obj["marco_nombre"], rep_obj["periodo"],
+                        texto_editado, st.session_state.valores_db, rep_obj.get("lang", st.session_state.lang)
+                    )
+                    st.download_button(
+                        label=t("btn_dl_pdf"),
+                        data=pdf_bytes,
+                        file_name=f"{base_rep_fn}.pdf",
+                        mime="application/pdf",
+                        type="secondary",
+                        disabled=bloqueo_ui,
+                        **_STRETCH
+                    )
+                else:
+                    st.warning(t("pdf_missing"))
+            with col_rd3:
+                if st.button(t("btn_clear_report"), disabled=bloqueo_ui, **_STRETCH):
                     st.session_state.reporte_curricular_generado = None
                     st.rerun()
 
@@ -3034,7 +3670,9 @@ with col_der:
                 return "PRISMA" if tipo_h == "IA" else ("Manual" if tipo_h == "MANUAL" else ("Alert" if tipo_h == "ALERTA_CRITICA" else "Meta"))
 
             opciones_hitos = [
-                f"#{i+1} [{_etiqueta_tipo_hito(obs.get('tipo', 'IA'))}] — {obs.get('timestamp', '')}"
+                f"#{i+1} [{_etiqueta_tipo_hito(obs.get('tipo', 'IA'))}]"
+                + (f" {obs.get('titulo_hito').strip()}" if str(obs.get('titulo_hito', '') or '').strip() else "")
+                + f" — {obs.get('timestamp', '')}"
                 for i, obs in enumerate(hitos_a_dibujar)
             ]
             hitos_seleccionados = st.multiselect(
@@ -3096,7 +3734,7 @@ with col_der:
             xanchor="center",
             y=0.98,
             yanchor="top",
-            font=dict(size=17)
+            font=dict(size=17, color="#64748B")
         ),
         uirevision=f"radar_{limite_radar}_{st.session_state.lang}",
         polar=dict(
@@ -3118,7 +3756,7 @@ with col_der:
                 tickmode="array",
                 tickvals=list(range(0, 360, 45)),
                 ticktext=ejes_etiquetados,
-                tickfont=dict(size=10.5),
+                tickfont=dict(size=10.5, color="#64748B"),
                 rotation=90,
                 direction="clockwise",
                 gridcolor="rgba(148, 163, 184, 0.25)",
@@ -3132,7 +3770,7 @@ with col_der:
             y=-0.14,
             xanchor="center",
             x=0.5,
-            font=dict(size=10.0),
+            font=dict(size=10.0, color="#64748B"),
             bgcolor="rgba(0,0,0,0)"
         ),
         height=495,
@@ -3141,7 +3779,7 @@ with col_der:
 
     st.plotly_chart(
         fig,
-        use_container_width=True,
+        **_PLOTLY_STRETCH,
         theme="streamlit",
         config={
             "displayModeBar": True,
@@ -3179,7 +3817,7 @@ if st.session_state.mostrar_modal_resguardo and st.session_state.input_nombre.st
         st.session_state.input_nombre,
         st.session_state.input_matricula,
         st.session_state.input_grupo,
-        st.session_state.input_nivel,
+        (st.session_state.input_nivel_custom.strip() if st.session_state.input_nivel == NIVEL_CUSTOM_KEY else st.session_state.input_nivel),
         st.session_state.input_materia
     )
 elif st.session_state.mostrar_modal_confirmar_reiniciar:
